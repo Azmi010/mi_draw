@@ -38,3 +38,6 @@ tool/oracle/smoke/out/
 
 # Oracle harness (Java)
 test/fixtures/oracle
+
+# Spikes
+/spikes/

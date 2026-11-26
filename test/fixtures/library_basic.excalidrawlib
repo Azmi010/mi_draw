@@ -1,0 +1,75 @@
+{
+  "type": "excalidrawlib",
+  "version": 2,
+  "source": "https://excalidraw.com",
+  "libraryItems": [
+    {
+      "id": "lib-item-badge",
+      "status": "published",
+      "created": 1700000000000,
+      "name": "Badge Icon",
+      "elements": [
+        {
+          "id": "li-rect",
+          "type": "rectangle",
+          "x": 0,
+          "y": 0,
+          "width": 50,
+          "height": 30,
+          "angle": 0,
+          "strokeColor": "#c92a2a",
+          "backgroundColor": "#e64980",
+          "fillStyle": "hachure",
+          "strokeWidth": 1,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [
+            "li-g1"
+          ],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 141649,
+          "version": 1,
+          "versionNonce": 576305,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1700000000000,
+          "link": null,
+          "locked": false
+        },
+        {
+          "id": "li-dot",
+          "type": "ellipse",
+          "x": 15,
+          "y": 5,
+          "width": 20,
+          "height": 20,
+          "angle": 0,
+          "strokeColor": "#ffffff",
+          "backgroundColor": "#ffffff",
+          "fillStyle": "solid",
+          "strokeWidth": 2,
+          "strokeStyle": "solid",
+          "roughness": 1,
+          "opacity": 100,
+          "groupIds": [
+            "li-g1"
+          ],
+          "frameId": null,
+          "index": "a0",
+          "roundness": null,
+          "seed": 141786,
+          "version": 1,
+          "versionNonce": 576556,
+          "isDeleted": false,
+          "boundElements": null,
+          "updated": 1700000000000,
+          "link": null,
+          "locked": false
+        }
+      ]
+    }
+  ]
+}

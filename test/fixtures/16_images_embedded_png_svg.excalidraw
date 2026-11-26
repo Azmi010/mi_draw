@@ -1,0 +1,104 @@
+{
+  "type": "excalidraw",
+  "version": 2,
+  "source": "https://excalidraw.com",
+  "elements": [
+    {
+      "id": "img-png",
+      "type": "image",
+      "x": 20,
+      "y": 20,
+      "width": 100,
+      "height": 100,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "index": "a0",
+      "roundness": null,
+      "seed": 107536,
+      "version": 1,
+      "versionNonce": 513806,
+      "isDeleted": false,
+      "boundElements": null,
+      "updated": 1700000000000,
+      "link": null,
+      "locked": false,
+      "fileId": "file-png-1",
+      "status": "saved",
+      "scale": [
+        1,
+        1
+      ],
+      "crop": null
+    },
+    {
+      "id": "img-svg-crop",
+      "type": "image",
+      "x": 160,
+      "y": 20,
+      "width": 90,
+      "height": 90,
+      "angle": 0,
+      "strokeColor": "#1e1e1e",
+      "backgroundColor": "transparent",
+      "fillStyle": "solid",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "groupIds": [],
+      "frameId": null,
+      "index": "a1",
+      "roundness": null,
+      "seed": 107673,
+      "version": 1,
+      "versionNonce": 514057,
+      "isDeleted": false,
+      "boundElements": null,
+      "updated": 1700000000000,
+      "link": null,
+      "locked": false,
+      "fileId": "file-svg-1",
+      "status": "saved",
+      "scale": [
+        1,
+        1
+      ],
+      "crop": {
+        "x": 4,
+        "y": 4,
+        "width": 24,
+        "height": 24,
+        "naturalWidth": 32,
+        "naturalHeight": 32
+      }
+    }
+  ],
+  "appState": {
+    "gridSize": 20,
+    "viewBackgroundColor": "#ffffff"
+  },
+  "files": {
+    "file-png-1": {
+      "mimeType": "image/png",
+      "id": "file-png-1",
+      "dataURL": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAHUlEQVR4nGO4Y3PnPwhrQDEDpsACoAAQa0AxhgAAwicssa10VEQAAAAASUVORK5CYII=",
+      "created": 1700000000000,
+      "lastRetrieved": 1700000000000
+    },
+    "file-svg-1": {
+      "mimeType": "image/svg+xml",
+      "id": "file-svg-1",
+      "dataURL": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTQiIGZpbGw9IiM0ZGFiZjciLz48L3N2Zz4=",
+      "created": 1700000000000,
+      "lastRetrieved": 1700000000000
+    }
+  }
+}

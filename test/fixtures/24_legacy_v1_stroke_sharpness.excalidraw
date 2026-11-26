@@ -1,0 +1,89 @@
+{
+  "type": "excalidraw",
+  "version": 1,
+  "source": "https://excalidraw.com",
+  "elements": [
+    {
+      "id": "v1-rect",
+      "type": "rectangle",
+      "x": 20,
+      "y": 20,
+      "width": 120,
+      "height": 80,
+      "angle": 0,
+      "strokeColor": "#000000",
+      "backgroundColor": "transparent",
+      "fillStyle": "hachure",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "seed": 912345,
+      "version": 5,
+      "versionNonce": 112233,
+      "isDeleted": false,
+      "groupIds": [],
+      "strokeSharpness": "round",
+      "boundElementIds": [
+        "v1-draw"
+      ]
+    },
+    {
+      "id": "v1-draw",
+      "type": "draw",
+      "x": 160,
+      "y": 60,
+      "width": 100,
+      "height": 40,
+      "angle": 0,
+      "strokeColor": "#000000",
+      "backgroundColor": "transparent",
+      "fillStyle": "hachure",
+      "strokeWidth": 1,
+      "strokeStyle": "solid",
+      "roughness": 1,
+      "opacity": 100,
+      "seed": 912346,
+      "version": 2,
+      "versionNonce": 112234,
+      "isDeleted": false,
+      "groupIds": [],
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          100,
+          40
+        ]
+      ],
+      "strokeSharpness": "sharp"
+    },
+    {
+      "id": "v1-text",
+      "type": "text",
+      "x": 30,
+      "y": 120,
+      "width": 90,
+      "height": 25,
+      "angle": 0,
+      "strokeColor": "#000000",
+      "backgroundColor": "transparent",
+      "fillStyle": "hachure",
+      "strokeWidth": 1,
+      "roughness": 1,
+      "opacity": 100,
+      "seed": 912347,
+      "version": 1,
+      "versionNonce": 112235,
+      "isDeleted": false,
+      "groupIds": [],
+      "text": "legacy v1",
+      "font": "20px Virgil"
+    }
+  ],
+  "appState": {
+    "viewBackgroundColor": "#ffffff"
+  }
+}

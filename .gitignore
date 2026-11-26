@@ -29,3 +29,12 @@ migrate_working_dir/
 .flutter-plugins-dependencies
 /build/
 /coverage/
+
+# Oracle harness (Node)
+tool/oracle/node_modules/
+tool/oracle/.upstream/
+tool/oracle/.generated/
+tool/oracle/smoke/out/
+
+# Oracle harness (Java)
+test/fixtures/oracle

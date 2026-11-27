@@ -30,7 +30,10 @@ jobs:
         run: flutter pub get
 
       - name: Check formatting
-        run: dart format --output=none --set-exit-if-changed lib test example/lib example/test
+        run: dart format --output=none --set-exit-if-changed lib test tool example/lib example/test
+
+      - name: Check core/ import boundary
+        run: dart run tool/check_core_imports.dart
 
       - name: Analyze root package
         run: flutter analyze --fatal-infos

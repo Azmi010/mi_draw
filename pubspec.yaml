@@ -1,11 +1,10 @@
 name: mi_draw
-description: "A new Flutter package project."
+description: "Native Flutter hand-drawn canvas package compatible with the Excalidraw format."
 version: 0.0.1
-homepage:
 
 environment:
   sdk: ^3.14.0
-  flutter: ">=1.17.0"
+  flutter: ">=3.50.0"
 
 dependencies:
   flutter:

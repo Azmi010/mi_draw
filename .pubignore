@@ -1,0 +1,17 @@
+.DS_Store
+.dart_tool/
+**/.dart_tool/
+.github/
+.idea/
+*.iml
+build/
+**/build/
+coverage/
+docs/
+pubspec.lock
+**/pubspec.lock
+spikes/
+test/fixtures/
+tool/
+PRD.md
+TASKS.md

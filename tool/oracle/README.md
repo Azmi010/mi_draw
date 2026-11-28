@@ -14,7 +14,14 @@ npm run prepare-oracle
 
 ## Usage
 
-Run against the fixture corpus (`test/fixtures/` by default):
+Regenerate all corpus and smoke reference fixtures in a single command (verifying
+the pinned Excalidraw `v0.18.1` version):
+
+```bash
+dart run tool/regenerate_oracle.dart
+```
+
+Or run the underlying Node script directly against `test/fixtures/` (default):
 
 ```bash
 node tool/oracle/oracle.mjs

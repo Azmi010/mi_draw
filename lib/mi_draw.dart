@@ -1,3 +1,5 @@
+export 'src/core/core.dart';
+
 /// A Calculator.
 class Calculator {
   /// Returns [value] plus 1.

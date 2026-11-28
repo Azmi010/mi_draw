@@ -1,38 +1,38 @@
-# ADR-0005: Explicit `OneSequenceGestureRecognizer` Arena & Sinkronisasi Overlay `EditableText`
+# ADR-0005: Explicit `OneSequenceGestureRecognizer` Arena & `EditableText` Overlay Sync
 
 - **Status:** Accepted
-- **Tanggal:** 2026-11-27
-- **Spike Terkait:** [gesture-arena.md](../spikes/gesture-arena.md), [text-editor.md](../spikes/text-editor.md)
+- **Date:** 2026-11-27
+- **Related Spikes:** [gesture-arena.md](../spikes/gesture-arena.md), [text-editor.md](../spikes/text-editor.md)
 
-## Konteks
+## Context
 
-Kanvas gambar lintas platform mengalami bentrok gesture berat (goresan liar sebelum jari ke-2 menyentuh saat pinch, transisi 2→1 jari kembali menggambar, pencurian gesture oleh `Scrollable` induk, serta perbedaan trackpad desktop vs web) dan tantangan sinkronisasi editor teks (`EditableText` dengan zoom, rotasi, scroll internal, `autoResize`, dan soft keyboard).
+Cross-platform drawing canvases suffer from severe gesture conflicts (stray strokes before a 2nd finger lands during pinch, 2→1 finger transitions snapping back to drawing, gesture theft by parent `Scrollable` widgets, and desktop vs. web trackpad differences) as well as text editor synchronization challenges (`EditableText` with zoom, rotation, internal scrolling, `autoResize`, and soft keyboards).
 
-## Keputusan
+## Decision
 
-### A. Arsitektur Gesture Arena (`lib/src/editor/`, `T1.34`, `T2.03`)
-1. **Satu `OneSequenceGestureRecognizer` kustom (`MiDrawGestureRecognizer`)** di dalam `RawGestureDetector`, bukan komposisi nested `GestureDetector` (`Scale`/`Pan`/`DoubleTap`).
-2. **Buffer Disambiguasi Pinch Touch:** Untuk input `PointerDeviceKind.touch`, buffer sampel jari pertama selama `pinchGraceMs = 55 ms` atau sampai perpindahan mencapai `drawCommitSlop = 22 dp`:
-   - Jika jari kedua turun dalam jendela tersebut, buang buffer (**0 goresan nyasar**) dan masuk ke mode navigasi pinch/pan.
-   - Jika tidak ada jari kedua hingga ambang tercapai, commit seluruh sampel buffer secara retroaktif (**awal goresan tidak terpotong**).
-3. **Kunci Navigasi 2→1 (`_navigationLockedUntilAllUp`):** Setelah masuk mode pinch/pan, mengangkat satu jari tetap melanjutkan 1-finger pan dan tidak pernah beralih menjadi menggambar sampai semua pointer terangkat.
-4. **Zero-Delay Fast-Path & Kontrol Navigasi Desktop/Web:**
-   - `mouse` (`kPrimaryButton`) dan `stylus`/`invertedStylus` langsung memulai aksi (`0 ms` buffer).
-   - Navigasi mouse: tombol tengah (`kMiddleMouseButton`), `Space + Drag`, serta `PointerScrollEvent` (pan vs `Ctrl`/`Cmd` + scroll untuk zoom).
-   - Dukungan trackpad ganda: `addAllowedPointerPanZoom` (`PointerPanZoom*` untuk desktop native) **dan** `Listener.onPointerSignal` (`PointerScrollEvent`/`PointerScaleEvent` untuk Flutter Web).
-5. **Hybrid Palm Rejection & Clock Injection:** Kombinasikan ambang `radiusMajor` tinggi (`>= 25–30 dp`) dengan cooldown aktivitas stylus (`350 ms`); injeksikan penyedia waktu monotonik agar logika jendela waktu deterministik dalam `flutter test`.
-6. **Double-tap Pasif:** Deteksi double-tap dari timestamp pointer-up (bukan `DoubleTapGestureRecognizer`) sehingga tidak ada delay `300 ms` saat memulai goresan tunggal.
+### A. Gesture Arena Architecture (`lib/src/editor/`, `T1.34`, `T2.03`)
+1. **Single custom `OneSequenceGestureRecognizer` (`MiDrawGestureRecognizer`)** inside `RawGestureDetector`, rather than composing nested `GestureDetector`s (`Scale`/`Pan`/`DoubleTap`).
+2. **Touch Pinch Disambiguation Buffer:** For `PointerDeviceKind.touch`, buffer the first finger's samples for `pinchGraceMs = 55 ms` or until displacement reaches `drawCommitSlop = 22 dp`:
+   - If a second finger lands within that window, discard the buffer (**0 stray strokes**) and enter pinch/pan navigation mode.
+   - If no second finger lands before the threshold, retroactively commit all buffered samples (**stroke start is never clipped**).
+3. **2→1 Navigation Lock (`_navigationLockedUntilAllUp`):** Once in pinch/pan mode, lifting one finger continues 1-finger pan and never switches back to drawing until all pointers are lifted.
+4. **Zero-Delay Fast-Path & Desktop/Web Navigation Controls:**
+   - `mouse` (`kPrimaryButton`) and `stylus`/`invertedStylus` start actions immediately (`0 ms` buffer).
+   - Mouse navigation: middle button (`kMiddleMouseButton`), `Space + Drag`, and `PointerScrollEvent` (pan vs. `Ctrl`/`Cmd` + scroll for zoom).
+   - Dual trackpad support: `addAllowedPointerPanZoom` (`PointerPanZoom*` on native desktop) **and** `Listener.onPointerSignal` (`PointerScrollEvent`/`PointerScaleEvent` on Flutter Web).
+5. **Hybrid Palm Rejection & Clock Injection:** Combine a high `radiusMajor` threshold (`>= 25–30 dp`) with a stylus activity cooldown (`350 ms`); inject a monotonic clock provider so timing-window logic is deterministic in `flutter test`.
+6. **Passive Double-Tap:** Detect double-taps from pointer-up timestamps (instead of `DoubleTapGestureRecognizer`) so single strokes incur no `300 ms` startup delay.
 
-### B. Arsitektur Overlay Editor Teks (`lib/src/editor/`, `T2.17`–`T2.19`)
-1. **Transformasi `Matrix4` (`translate -> scale(zoom) -> rotateZ(angle)`):** `EditableText` di-layout pada ruang koordinat scene `1.0x` lalu ditransformasikan dengan `Matrix4` agar baris wrap identik 1:1 dengan `TextPainter` kanvas di semua level zoom (`cursorWidth` dikompensasi terhadap `zoom`).
-2. **Sinkronisasi Vertikal Tanpa Scroll Drift:** Gunakan `StrutStyle.disabled`, `TextLeadingDistribution.even`, `NeverScrollableScrollPhysics()`, tinggi analitik `lineCount * fontSize * lineHeight`, dan `minHeight: boxHeight + 2.0`.
-3. **Keyboard Avoidance Ganda & Pulih Pan:** Pemicu keyboard avoidance memantau **keduanya** `MediaQuery.viewInsetsOf(context).bottom > 0` **dan** penyusutan tinggi `LayoutBuilder` (karena `Scaffold(resizeToAvoidBottomInset: true)` menghabiskan `viewInsets`), meng-clamp `screenAabb.top >= topMargin`, dan memulihkan `_preKeyboardPan` setelah keyboard tutup.
-4. **Anchor `autoResize` & Keamanan IME `composing`:** Saat `autoResize` mengubah `width`, geser `x` secara bersamaan untuk `textAlign.center` (`-deltaW / 2`) dan `textAlign.right` (`-deltaW`). Jangan memodifikasi `TextEditingController.value` secara sinkron di dalam `onChanged` agar range `composing` IME (CJK) tetap utuh.
+### B. Text Editor Overlay Architecture (`lib/src/editor/`, `T2.17`–`T2.19`)
+1. **`Matrix4` Transform (`translate -> scale(zoom) -> rotateZ(angle)`):** Lay out `EditableText` in `1.0x` scene coordinate space and transform via `Matrix4` so line wrapping matches canvas `TextPainter` 1:1 at every zoom level (`cursorWidth` scaled inversely by `zoom`).
+2. **Vertical Sync Without Scroll Drift:** Use `StrutStyle.disabled`, `TextLeadingDistribution.even`, `NeverScrollableScrollPhysics()`, analytic height `lineCount * fontSize * lineHeight`, and `minHeight: boxHeight + 2.0`.
+3. **Dual Keyboard Avoidance & Pan Recovery:** Trigger keyboard avoidance from **both** `MediaQuery.viewInsetsOf(context).bottom > 0` **and** `LayoutBuilder` height shrinkage (since `Scaffold(resizeToAvoidBottomInset: true)` consumes `viewInsets`), clamp `screenAabb.top >= topMargin`, and restore `_preKeyboardPan` when the keyboard closes.
+4. **`autoResize` Anchoring & IME `composing` Safety:** When `autoResize` changes `width`, shift `x` simultaneously for `textAlign.center` (`-deltaW / 2`) and `textAlign.right` (`-deltaW`). Never mutate `TextEditingController.value` synchronously inside `onChanged` so IME `composing` ranges (CJK) remain intact.
 
-## Alasan
+## Rationale
 
-- Pada pengujian fisik iPhone dan Android (`SM A135F`), `pinchGraceMs = 55 ms` mencegah `38/38` (100%) bocornya goresan saat pinch alami (`max Δt = 45 ms`), `0` kali dicuri oleh `Scrollable` induk, dan `0` scroll drift internal pada overlay teks.
+- On physical iPhone and Android (`SM A135F`) testing, `pinchGraceMs = 55 ms` prevented `38/38` (100%) stray stroke leaks during natural pinch gestures (`max Δt = 45 ms`), `0` gesture thefts by parent `Scrollable`s, and `0` internal scroll drift in the text overlay.
 
-## Konsekuensi
+## Consequences
 
-- Uji fisik stylus aktif (Apple Pencil / S-Pen) serta uji hardware IME CJK (Pinyin/Kana/Hangul) dan kanvas di dalam `CupertinoPageRoute` menjadi bagian wajib dari checklist perangkat nyata di M2 (`T2.06`, `T2.19`, `T2.32`).
+- Active stylus testing (Apple Pencil / S-Pen), hardware CJK IME testing (Pinyin/Kana/Hangul), and canvas behavior inside `CupertinoPageRoute` are mandatory items on the M2 real-device checklist (`T2.06`, `T2.19`, `T2.32`).

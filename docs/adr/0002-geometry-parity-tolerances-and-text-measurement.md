@@ -1,38 +1,38 @@
-# ADR-0002: Toleransi Kesamaan Geometri, Boundary Rounding SVG, & Strategi Pengukuran Teks
+# ADR-0002: Geometry Parity Tolerances, SVG Rounding Boundary, & Text Measurement Strategy
 
 - **Status:** Accepted
-- **Tanggal:** 2026-11-27
-- **Spike Terkait:** [rough-part1.md](../spikes/rough-part1.md), [rough-part2.md](../spikes/rough-part2.md), [perfect-freehand.md](../spikes/perfect-freehand.md), [text-measurement.md](../spikes/text-measurement.md), [binding-elbow.md](../spikes/binding-elbow.md)
+- **Date:** 2026-11-27
+- **Related Spikes:** [rough-part1.md](../spikes/rough-part1.md), [rough-part2.md](../spikes/rough-part2.md), [perfect-freehand.md](../spikes/perfect-freehand.md), [text-measurement.md](../spikes/text-measurement.md), [binding-elbow.md](../spikes/binding-elbow.md)
 
-## Konteks
+## Context
 
-`PRD.md` menetapkan bahwa `mi_draw` mengejar **geometri identik dalam toleransi kecil**, bukan kesamaan piksel. Fase 0 perlu mengkuantifikasi toleransi realistis untuk setiap jenis geometri serta menentukan bagaimana perbedaan shaping/pengukuran teks antara browser Canvas2D dan Flutter `TextPainter` ditangani.
+`PRD.md` specifies that `mi_draw` targets **identical geometry within small tolerances**, not pixel-for-pixel equality. Phase 0 needed to quantify realistic tolerances per geometry category and decide how text shaping/measurement differences between browser Canvas2D and Flutter `TextPainter` are handled.
 
-## Keputusan
+## Decision
 
-1. **Matriks Toleransi Geometri Resmi (vs Oracle `@excalidraw/excalidraw@0.18.1`):**
-   - **PRNG (`RoughRandom.next()`):** `0.0` (exact match pada Dart VM, `dart2js`, `dart2wasm`).
-   - **Op perintah Rough.js (`line`, `linearPath`, `curve`, `rectangle`, `ellipse`, `diamond`, fill `hachure`/`cross-hatch`/`zigzag`/`solid`):** toleransi CI `<= 1e-6 px` (terobservasi `<= 2.84e-14 px` dari selisih urutan IEEE-754 V8 vs Dart).
-   - **Outline `perfect-freehand`:** toleransi CI `<= 1e-6 px` (terobservasi `<= 2.84e-14 px`).
-   - **Binding & Elbow Arrow:** toleransi `<= 1e-6 px` untuk koordinat/heading/routing A*, dan `<= 1e-2 px` khusus solver numerik kurva bezier / ellipse rotated.
-   - **Pembulatan SVG:** Pertahankan koordinat unrounded di `core/` dan `CustomPainter`; terapkan pembulatan 2 desimal (`TO_FIXED_PRECISION`) hanya saat serialisasi string path SVG (`T1.36`).
-2. **Strategi Teks — Simpan & Percayai Nilai Tersimpan saat Load:**
-   - Saat memuat `.excalidraw` dan merender di mode viewer (`v0.1+`), **selalu gunakan `element.width` dan `element.height` yang tersimpan di JSON** (kecuali korup/`0` pada file rusak); **jangan ukur ulang otomatis saat membuka scene**.
-   - Hitung tinggi teks secara analitik: `lineCount * fontSize * lineHeight`, dan gambar per baris pada offset eksplisit `i * (fontSize * lineHeight)`.
-   - **Dilarang memakai `StrutStyle(forceStrutHeight: true)`** pada `TextPainter` maupun `EditableText` (spike `S0.7` menemukan error hingga `12.0 px` pada `Comic Shanns Mono`). Gunakan `TextStyle(height: lineHeight)` / `StrutStyle.disabled` + `TextLeadingDistribution.even`.
-   - Untuk `Nunito` (`fontFamily == 6`), wajib gunakan `FontWeight.w500` sesuai konfigurasi Excalidraw `v0.18.1`.
-   - Pengukuran ulang teks di editor (`v0.2+`) **hanya** berjalan ketika user aktif mengedit teks, mengubah `fontSize`/`fontFamily`/`lineHeight`, atau mengubah ukuran container (`v0.3`).
-3. **Toleransi Teks & Pengecualian:**
-   - Tinggi analitik (`lineCount * fontSize * lineHeight`): `0.0 px` (raw `TextPainter.height`: `<= 0.5 px`/baris karena integer pixel rounding Skia).
-   - Lebar teks Latin untuk **3 font TTF yang dibundel** (`Nunito w500`, `Lilita One`, `Comic Shanns Mono`): `<= 0.5 px` / `<= 0.5%` (terobservasi `<= 0.051 px` di Android, iOS, Web, macOS).
-   - **Dikecualikan dari kesamaan lebar piksel:** teks dengan font tidak dibundel (`Excalifont`, `Virgil`, `Helvetica`, `Cascadia`, `Liberation Sans`), teks CJK (`Xiaolai SC`), dan Emoji (`Segoe UI Emoji`).
+1. **Official Geometry Tolerance Matrix (vs `@excalidraw/excalidraw@0.18.1` Oracle):**
+   - **PRNG (`RoughRandom.next()`):** `0.0` (exact match across Dart VM, `dart2js`, `dart2wasm`).
+   - **Rough.js op commands (`line`, `linearPath`, `curve`, `rectangle`, `ellipse`, `diamond`, fills `hachure`/`cross-hatch`/`zigzag`/`solid`):** CI tolerance `<= 1e-6 px` (observed `<= 2.84e-14 px` from IEEE-754 operation order differences between V8 and Dart).
+   - **`perfect-freehand` outline:** CI tolerance `<= 1e-6 px` (observed `<= 2.84e-14 px`).
+   - **Binding & Elbow Arrow:** `<= 1e-6 px` for coordinates/headings/A* routing, and `<= 1e-2 px` specifically for numerical bezier / rotated ellipse solvers.
+   - **SVG Rounding:** Keep coordinates unrounded in `core/` and `CustomPainter`; apply 2-decimal rounding (`TO_FIXED_PRECISION`) only when serializing SVG path strings (`T1.36`).
+2. **Text Strategy — Preserve & Trust Stored Dimensions on Load:**
+   - When loading `.excalidraw` files and rendering in viewer mode (`v0.1+`), **always use `element.width` and `element.height` stored in JSON** (unless corrupt/`0` in malformed files); **do not auto-remeasure on scene load**.
+   - Compute text height analytically: `lineCount * fontSize * lineHeight`, and draw each line at explicit vertical offset `i * (fontSize * lineHeight)`.
+   - **Do not use `StrutStyle(forceStrutHeight: true)`** in `TextPainter` or `EditableText` (spike `S0.7` observed up to `12.0 px` error on `Comic Shanns Mono`). Use `TextStyle(height: lineHeight)` / `StrutStyle.disabled` + `TextLeadingDistribution.even`.
+   - For `Nunito` (`fontFamily == 6`), use `FontWeight.w500` to match Excalidraw `v0.18.1`.
+   - Re-measuring text in the editor (`v0.2+`) **only** runs when the user actively edits text, changes `fontSize`/`fontFamily`/`lineHeight`, or resizes a container (`v0.3`).
+3. **Text Tolerances & Exceptions:**
+   - Analytic height (`lineCount * fontSize * lineHeight`): `0.0 px` (raw `TextPainter.height`: `<= 0.5 px`/line due to Skia integer pixel rounding).
+   - Latin width for the **3 bundled TTF fonts** (`Nunito w500`, `Lilita One`, `Comic Shanns Mono`): `<= 0.5 px` / `<= 0.5%` (observed `<= 0.051 px` across Android, iOS, Web, macOS).
+   - **Excluded from pixel width parity:** unbundled fonts (`Excalifont`, `Virgil`, `Helvetica`, `Cascadia`, `Liberation Sans`), CJK text (`Xiaolai SC`), and Emoji (`Segoe UI Emoji`).
 
-## Alasan
+## Rationale
 
-- Mengukur ulang seluruh elemen teks saat membuka file akan menggeser posisi anchor panah terikat, teks di dalam container, dan titik wrap khususnya saat font fallback OS dipakai (`3.6%–58.5%` selisih terukur di `S0.7`).
-- Menahan pembulatan 2-desimal hanya di serializer SVG menjaga akurasi path `Canvas` tetap sub-piksel sekaligus cocok dengan output SVG oracle.
+- Re-measuring all text elements when opening a file would shift bound arrow anchors, container-bound text, and line-wrap points—especially when OS fallback fonts are used (`3.6%–58.5%` discrepancy measured in `S0.7`).
+- Deferring 2-decimal rounding to the SVG serializer preserves sub-pixel `Canvas` path accuracy while matching oracle SVG output.
 
-## Konsekuensi
+## Consequences
 
-- Golden test geometri (`T0.07`, `T1.39`, `T3.18`) menggunakan ambang ketat (`1e-6 px`, `1e-2 px` untuk solver iteratif), sedangkan golden test teks memvalidasi tinggi analitik + lebar TTF terbundel dan mengecualikan teks fallback/CJK/Emoji.
-- README v0.1 (`T1.42`) mendokumentasikan secara eksplisit bahwa font yang tidak dibundel dirender dengan fallback sambil menjaga dimensi tersimpan.
+- Geometry golden tests (`T0.07`, `T1.39`, `T3.18`) use strict thresholds (`1e-6 px`, `1e-2 px` for iterative solvers), while text golden tests validate analytic height + bundled TTF widths and exclude fallback/CJK/Emoji text.
+- `README.md` (`T1.42`) explicitly documents that unbundled fonts render with fallback fonts while preserving stored dimensions.

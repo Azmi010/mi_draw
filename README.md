@@ -1,39 +1,48 @@
-<!--
-This README describes the package. If you publish this package to pub.dev,
-this README's contents appear on the landing page for your package.
+# mi_draw
 
-For information about how to write a good package README, see the guide for
-[writing package pages](https://dart.dev/tools/pub/writing-package-pages).
+A native Flutter hand-drawn canvas package compatible with the Excalidraw file
+format (`.excalidraw` v2), written in pure Dart and rendered with
+`CustomPainter` — no WebView or JavaScript bundle required.
 
-For general information about developing packages, see the Dart guide for
-[creating packages](https://dart.dev/guides/libraries/create-packages)
-and the Flutter guide for
-[developing packages and plugins](https://flutter.dev/to/develop-packages).
--->
+> **Disclaimer:** `mi_draw` is an independent open-source project compatible
+> with the Excalidraw format. It is **not** affiliated with, endorsed by, or
+> sponsored by Excalidraw.
 
-TODO: Put a short description of the package here that helps potential users
-know whether this package might be useful for them.
+> **Status:** Early development (M0/M1). Core models, renderer, and editor APIs
+> are being built incrementally according to [PRD.md](./PRD.md) and
+> [TASKS.md](./TASKS.md).
 
-## Features
+## Architecture
 
-TODO: List what your package can do. Maybe include images, gifs, or videos.
+- `lib/src/core/`: Pure Dart models, JSON serialization/restoration, geometry,
+  seeded rough & freehand stroke generation, hit-testing, reconciliation, and
+  delta history (strictly isolated from `package:flutter` and `dart:ui`).
+- `lib/src/render/`: `CustomPainter` layers with lazy per-element `ShapeCache`,
+  viewport culling, and PNG/SVG export.
+- `lib/src/editor/`: Gesture arena, drawing/transform tools, text overlay
+  editor, toolbar, and property panels.
 
-## Getting started
+## Requirements & Platform Support
 
-TODO: List prerequisites and provide or point to information on how to
-start using the package.
+- **Dart:** `^3.14.0`
+- **Flutter:** `>=3.50.0`
+- **Primary platforms:** Android, iOS, Web (**CanvasKit** and **SkWasm**; the
+  legacy HTML renderer is not supported). Works without requiring `COOP`/`COEP`
+  server headers (optional `COOP`/`COEP` enables multi-threaded SkWasm).
+- **Desktop (`macOS`, `Windows`, `Linux`):** Best-effort support.
 
-## Usage
+## Format & Font Notes
 
-TODO: Include short and useful examples for package users. Add longer examples
-to `/example` folder.
+- **Reference schema:** `@excalidraw/excalidraw@0.18.1` (`version: 2`). Unknown
+  properties and unsupported element types (`embeddable`, `iframe`,
+  `magicframe`) are preserved opaquely on load/save round-trip.
+- **Bundled fonts:** `Nunito`, `Lilita One`, and `Comic Shanns Mono` (unmodified
+  upstream `.ttf` assets). `Excalifont` and `Virgil` (`.woff2`-only upstream)
+  and `Xiaolai SC` (21.2 MB CJK) are not bundled; stored element `width`/`height`
+  and `fontFamily` IDs are preserved on round-trip, with fallback rendering.
 
-```dart
-const like = 'sample';
-```
+## License
 
-## Additional information
-
-TODO: Tell users more about the package: where to find more information, how to
-contribute to the package, how to file issues, what response they can expect
-from the package authors, and more.
+Licensed under the [MIT License](./LICENSE). See [NOTICE](./NOTICE) and
+[THIRD_PARTY_LICENSES](./THIRD_PARTY_LICENSES) for attributions of ported
+algorithms and bundled fonts.

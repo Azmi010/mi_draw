@@ -1,0 +1,35 @@
+mi_draw
+Copyright (c) 2026 mi_draw contributors
+
+`mi_draw` is an independent Flutter package compatible with the Excalidraw
+file format. It is not affiliated with, endorsed by, or sponsored by Excalidraw.
+
+This software includes algorithms ported from or modeled after the following
+open-source projects (see THIRD_PARTY_LICENSES for full license texts):
+
+1. Excalidraw (@excalidraw/excalidraw v0.18.1)
+   https://github.com/excalidraw/excalidraw
+   License: MIT
+
+2. rough.js (roughjs v4.6.4)
+   https://github.com/rough-stuff/rough
+   License: MIT
+
+3. perfect-freehand (perfect-freehand v1.2.0)
+   https://github.com/steveruizok/perfect-freehand
+   License: MIT
+
+This package also bundles (or is configured to bundle) the following unmodified
+upstream fonts (see THIRD_PARTY_LICENSES for full license texts and notices):
+
+1. Nunito (v3.602, Nunito[wght].ttf)
+   https://github.com/googlefonts/nunito
+   License: SIL Open Font License 1.1
+
+2. Lilita One (v1.002, LilitaOne-Regular.ttf)
+   https://github.com/googlefonts/lilitaone
+   License: SIL Open Font License 1.1 (with Reserved Font Name "Lilita")
+
+3. Comic Shanns Mono (v1.3.0, ComicShannsMono-Regular.ttf)
+   https://github.com/jesusmgg/comic-shanns-mono
+   License: MIT

@@ -4,8 +4,13 @@
 import 'element_enums.dart';
 import 'element_value_objects.dart';
 import 'json_utils.dart';
+import 'linear_elements.dart';
+import 'opaque_element.dart';
+import 'shape_elements.dart';
+import 'special_elements.dart';
 
-const Object _unset = Object();
+/// Sentinel used in `copyWith` to distinguish an omitted argument from `null`.
+const Object elementFieldUnset = Object();
 
 /// Parsed common fields shared by all Excalidraw v2 elements.
 ///
@@ -245,6 +250,38 @@ abstract class ExcalidrawElement {
       customData = data.customData,
       unknownProperties = data.unknownProperties;
 
+  /// Parses an [ExcalidrawElement] subtype from [json] based on `type`.
+  factory ExcalidrawElement.fromJson(Map<String, Object?> json) {
+    final type = ExcalidrawElementType.fromJson(
+      parseJsonNullableString(json['type']),
+    );
+    switch (type) {
+      case ExcalidrawElementType.rectangle:
+        return ExcalidrawRectangleElement.fromJson(json);
+      case ExcalidrawElementType.ellipse:
+        return ExcalidrawEllipseElement.fromJson(json);
+      case ExcalidrawElementType.diamond:
+        return ExcalidrawDiamondElement.fromJson(json);
+      case ExcalidrawElementType.line:
+        return ExcalidrawLineElement.fromJson(json);
+      case ExcalidrawElementType.arrow:
+        return ExcalidrawArrowElement.fromJson(json);
+      case ExcalidrawElementType.freedraw:
+        return ExcalidrawFreedrawElement.fromJson(json);
+      case ExcalidrawElementType.text:
+        return ExcalidrawTextElement.fromJson(json);
+      case ExcalidrawElementType.image:
+        return ExcalidrawImageElement.fromJson(json);
+      case ExcalidrawElementType.frame:
+        return ExcalidrawFrameElement.fromJson(json);
+      case ExcalidrawElementType.magicframe:
+      case ExcalidrawElementType.embeddable:
+      case ExcalidrawElementType.iframe:
+      case ExcalidrawElementType.unknown:
+        return ExcalidrawOpaqueElement.fromJson(json);
+    }
+  }
+
   /// Top-level JSON keys recognized by the base Excalidraw element schema.
   static const Set<String> knownBaseKeys = <String>{
     'id',
@@ -362,6 +399,81 @@ abstract class ExcalidrawElement {
 
   /// Unrecognized top-level properties preserved for round-trip fidelity.
   final Map<String, Object?> unknownProperties;
+
+  /// Whether this element should be rendered on the canvas.
+  ///
+  /// Returns `false` for opaque unrendered elements (`embeddable`, `iframe`,
+  /// `magicframe`, and unknown future element types).
+  bool get isRenderable => true;
+
+  /// Creates a copy of the common base fields with optional overrides.
+  ExcalidrawElementBaseData copyBaseData({
+    String? id,
+    String? rawType,
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    List<String>? groupIds,
+    Object? frameId = elementFieldUnset,
+    Object? index = elementFieldUnset,
+    Object? roundness = elementFieldUnset,
+    int? seed,
+    int? version,
+    int? versionNonce,
+    bool? isDeleted,
+    Object? boundElements = elementFieldUnset,
+    int? updated,
+    Object? link = elementFieldUnset,
+    bool? locked,
+    Object? customData = elementFieldUnset,
+    Map<String, Object?>? unknownProperties,
+  }) => ExcalidrawElementBaseData(
+    id: id ?? this.id,
+    rawType: rawType ?? this.rawType,
+    x: x ?? this.x,
+    y: y ?? this.y,
+    width: width ?? this.width,
+    height: height ?? this.height,
+    angle: angle ?? this.angle,
+    strokeColor: strokeColor ?? this.strokeColor,
+    backgroundColor: backgroundColor ?? this.backgroundColor,
+    fillStyle: fillStyle ?? this.fillStyle,
+    strokeWidth: strokeWidth ?? this.strokeWidth,
+    strokeStyle: strokeStyle ?? this.strokeStyle,
+    roughness: roughness ?? this.roughness,
+    opacity: opacity ?? this.opacity,
+    groupIds: groupIds ?? this.groupIds,
+    frameId: identical(frameId, elementFieldUnset)
+        ? this.frameId
+        : frameId as String?,
+    index: identical(index, elementFieldUnset) ? this.index : index as String?,
+    roundness: identical(roundness, elementFieldUnset)
+        ? this.roundness
+        : roundness as Roundness?,
+    seed: seed ?? this.seed,
+    version: version ?? this.version,
+    versionNonce: versionNonce ?? this.versionNonce,
+    isDeleted: isDeleted ?? this.isDeleted,
+    boundElements: identical(boundElements, elementFieldUnset)
+        ? this.boundElements
+        : boundElements as List<BoundElement>?,
+    updated: updated ?? this.updated,
+    link: identical(link, elementFieldUnset) ? this.link : link as String?,
+    locked: locked ?? this.locked,
+    customData: identical(customData, elementFieldUnset)
+        ? this.customData
+        : customData as Map<String, Object?>?,
+    unknownProperties: unknownProperties ?? this.unknownProperties,
+  );
 
   /// Serializes this element to a JSON-compatible map.
   Map<String, Object?> toJson();
@@ -558,54 +670,50 @@ class RawExcalidrawElement extends ExcalidrawElement {
     double? roughness,
     int? opacity,
     List<String>? groupIds,
-    Object? frameId = _unset,
-    Object? index = _unset,
-    Object? roundness = _unset,
+    Object? frameId = elementFieldUnset,
+    Object? index = elementFieldUnset,
+    Object? roundness = elementFieldUnset,
     int? seed,
     int? version,
     int? versionNonce,
     bool? isDeleted,
-    Object? boundElements = _unset,
+    Object? boundElements = elementFieldUnset,
     int? updated,
-    Object? link = _unset,
+    Object? link = elementFieldUnset,
     bool? locked,
-    Object? customData = _unset,
+    Object? customData = elementFieldUnset,
     Map<String, Object?>? unknownProperties,
-  }) => RawExcalidrawElement(
-    id: id ?? this.id,
-    rawType: rawType ?? this.rawType,
-    x: x ?? this.x,
-    y: y ?? this.y,
-    width: width ?? this.width,
-    height: height ?? this.height,
-    angle: angle ?? this.angle,
-    strokeColor: strokeColor ?? this.strokeColor,
-    backgroundColor: backgroundColor ?? this.backgroundColor,
-    fillStyle: fillStyle ?? this.fillStyle,
-    strokeWidth: strokeWidth ?? this.strokeWidth,
-    strokeStyle: strokeStyle ?? this.strokeStyle,
-    roughness: roughness ?? this.roughness,
-    opacity: opacity ?? this.opacity,
-    groupIds: groupIds ?? this.groupIds,
-    frameId: identical(frameId, _unset) ? this.frameId : frameId as String?,
-    index: identical(index, _unset) ? this.index : index as String?,
-    roundness: identical(roundness, _unset)
-        ? this.roundness
-        : roundness as Roundness?,
-    seed: seed ?? this.seed,
-    version: version ?? this.version,
-    versionNonce: versionNonce ?? this.versionNonce,
-    isDeleted: isDeleted ?? this.isDeleted,
-    boundElements: identical(boundElements, _unset)
-        ? this.boundElements
-        : boundElements as List<BoundElement>?,
-    updated: updated ?? this.updated,
-    link: identical(link, _unset) ? this.link : link as String?,
-    locked: locked ?? this.locked,
-    customData: identical(customData, _unset)
-        ? this.customData
-        : customData as Map<String, Object?>?,
-    unknownProperties: unknownProperties ?? this.unknownProperties,
+  }) => RawExcalidrawElement._fromBaseData(
+    copyBaseData(
+      id: id,
+      rawType: rawType,
+      x: x,
+      y: y,
+      width: width,
+      height: height,
+      angle: angle,
+      strokeColor: strokeColor,
+      backgroundColor: backgroundColor,
+      fillStyle: fillStyle,
+      strokeWidth: strokeWidth,
+      strokeStyle: strokeStyle,
+      roughness: roughness,
+      opacity: opacity,
+      groupIds: groupIds,
+      frameId: frameId,
+      index: index,
+      roundness: roundness,
+      seed: seed,
+      version: version,
+      versionNonce: versionNonce,
+      isDeleted: isDeleted,
+      boundElements: boundElements,
+      updated: updated,
+      link: link,
+      locked: locked,
+      customData: customData,
+      unknownProperties: unknownProperties,
+    ),
   );
 
   @override

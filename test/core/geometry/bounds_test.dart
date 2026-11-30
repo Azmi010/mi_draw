@@ -161,6 +161,10 @@ void main() {
     test('matches oracle absoluteCoords, bounds, and sceneBounds across corpus', () {
       final fixturesDir = Directory('test/fixtures');
       final oracleDir = Directory('test/fixtures/oracle');
+      if (!oracleDir.existsSync()) {
+        markTestSkipped('Corpus oracle output not generated.');
+        return;
+      }
       final fixtureFiles =
           fixturesDir
               .listSync()

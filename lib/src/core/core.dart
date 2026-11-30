@@ -1,3 +1,5 @@
+export 'geometry/geometry.dart';
+export 'math/math.dart';
 export 'model/app_state.dart';
 export 'model/binary_files.dart';
 export 'model/element_enums.dart';

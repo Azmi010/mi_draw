@@ -1,3 +1,4 @@
+export 'freehand/freehand.dart';
 export 'geometry/geometry.dart';
 export 'math/math.dart';
 export 'model/app_state.dart';
@@ -11,4 +12,5 @@ export 'model/point_2d.dart';
 export 'model/scene.dart';
 export 'model/shape_elements.dart';
 export 'model/special_elements.dart';
+export 'rough/rough.dart';
 export 'serialization/scene_restore.dart';

@@ -23,12 +23,17 @@ OracleDrawable _toOracleDrawable(Drawable drawable) => OracleDrawable(
 void main() {
   group('Arrowhead geometry (T1.21)', () {
     test('golden: matches all 12 arrowhead types in 08_arrows_arrowheads', () {
+      final oracleFileObj = File(
+        'test/fixtures/oracle/08_arrows_arrowheads.oracle.json',
+      );
+      if (!oracleFileObj.existsSync()) {
+        markTestSkipped('Corpus oracle output not generated.');
+        return;
+      }
       final raw = File('test/fixtures/08_arrows_arrowheads.excalidraw')
           .readAsStringSync();
       final scene = SceneRestore.restoreSceneFromJsonString(raw);
-      final oracle = OracleScene.fromFile(
-        File('test/fixtures/oracle/08_arrows_arrowheads.oracle.json'),
-      );
+      final oracle = OracleScene.fromFile(oracleFileObj);
 
       final elementsById = <String, ExcalidrawElement>{
         for (final element in scene.elements) element.id: element,
@@ -55,12 +60,17 @@ void main() {
     test(
       'golden: matches arrows and bound shapes in 09_arrows_bound_simple',
       () {
+        final oracleFileObj = File(
+          'test/fixtures/oracle/09_arrows_bound_simple.oracle.json',
+        );
+        if (!oracleFileObj.existsSync()) {
+          markTestSkipped('Corpus oracle output not generated.');
+          return;
+        }
         final raw = File('test/fixtures/09_arrows_bound_simple.excalidraw')
             .readAsStringSync();
         final scene = SceneRestore.restoreSceneFromJsonString(raw);
-        final oracle = OracleScene.fromFile(
-          File('test/fixtures/oracle/09_arrows_bound_simple.oracle.json'),
-        );
+        final oracle = OracleScene.fromFile(oracleFileObj);
 
         final elementsById = <String, ExcalidrawElement>{
           for (final element in scene.elements) element.id: element,

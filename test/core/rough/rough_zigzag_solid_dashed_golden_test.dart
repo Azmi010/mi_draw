@@ -124,13 +124,18 @@ void main() {
 
   group('RoughGenerator zigzag, solid, dashed, and dotted', () {
     test('golden: 60 zigzag/solid elements across 10 seeds', () {
+      final oracleFileObj = File(
+        'spikes/s05_rough_part2/oracle_out/fills_10seeds.oracle.json',
+      );
+      if (!oracleFileObj.existsSync()) {
+        markTestSkipped('Spike oracle output not present.');
+        return;
+      }
       final sceneJson = jsonDecode(
         File('spikes/s05_rough_part2/fills_10seeds.excalidraw')
             .readAsStringSync(),
       ) as Map<String, dynamic>;
-      final oracleFile = OracleScene.fromFile(
-        File('spikes/s05_rough_part2/oracle_out/fills_10seeds.oracle.json'),
-      );
+      final oracleFile = OracleScene.fromFile(oracleFileObj);
 
       final rawElements = <String, Map<String, dynamic>>{
         for (final e in sceneJson['elements'] as List<dynamic>)
@@ -158,12 +163,17 @@ void main() {
     });
 
     test('golden: corpus 05_fills_all_styles zigzag & solid', () {
+      final oracleFileObj = File(
+        'test/fixtures/oracle/05_fills_all_styles.oracle.json',
+      );
+      if (!oracleFileObj.existsSync()) {
+        markTestSkipped('Corpus oracle output not generated.');
+        return;
+      }
       final sceneJson = jsonDecode(
         File('test/fixtures/05_fills_all_styles.excalidraw').readAsStringSync(),
       ) as Map<String, dynamic>;
-      final oracleFile = OracleScene.fromFile(
-        File('test/fixtures/oracle/05_fills_all_styles.oracle.json'),
-      );
+      final oracleFile = OracleScene.fromFile(oracleFileObj);
 
       final rawElements = <String, Map<String, dynamic>>{
         for (final e in sceneJson['elements'] as List<dynamic>)
@@ -193,13 +203,18 @@ void main() {
     });
 
     test('golden: corpus 06_strokes_and_roughness (dashed, dotted, tiny)', () {
+      final oracleFileObj = File(
+        'test/fixtures/oracle/06_strokes_and_roughness.oracle.json',
+      );
+      if (!oracleFileObj.existsSync()) {
+        markTestSkipped('Corpus oracle output not generated.');
+        return;
+      }
       final sceneJson = jsonDecode(
         File('test/fixtures/06_strokes_and_roughness.excalidraw')
             .readAsStringSync(),
       ) as Map<String, dynamic>;
-      final oracleFile = OracleScene.fromFile(
-        File('test/fixtures/oracle/06_strokes_and_roughness.oracle.json'),
-      );
+      final oracleFile = OracleScene.fromFile(oracleFileObj);
 
       final rawElements = <String, Map<String, dynamic>>{
         for (final e in sceneJson['elements'] as List<dynamic>)

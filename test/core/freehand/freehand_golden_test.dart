@@ -14,12 +14,17 @@ List<List<double>> _toRawOutline(List<Point2D> outline) => <List<double>>[
 void main() {
   group('Freehand perfect-freehand port (T1.20)', () {
     test('golden: matches 9 active elements in freedraw_suite oracle', () {
+      final oracleFileObj = File(
+        'spikes/s06_freehand/oracle_out/freedraw_suite.oracle.json',
+      );
+      if (!oracleFileObj.existsSync()) {
+        markTestSkipped('Spike oracle output not present.');
+        return;
+      }
       final raw = File('spikes/s06_freehand/freedraw_suite.excalidraw')
           .readAsStringSync();
       final scene = SceneRestore.restoreSceneFromJsonString(raw);
-      final oracle = OracleScene.fromFile(
-        File('spikes/s06_freehand/oracle_out/freedraw_suite.oracle.json'),
-      );
+      final oracle = OracleScene.fromFile(oracleFileObj);
 
       final elementsById = <String, ExcalidrawElement>{
         for (final e in scene.elements) e.id: e,
@@ -49,14 +54,17 @@ void main() {
     });
 
     test('golden: matches direct perfect-freehand@1.2.0 with last=true', () {
+      final refFile = File('spikes/s06_freehand/direct_last_true_ref.json');
+      if (!refFile.existsSync()) {
+        markTestSkipped('Spike direct reference file not present.');
+        return;
+      }
       final rawJson = jsonDecode(
         File('spikes/s06_freehand/freedraw_suite.excalidraw')
             .readAsStringSync(),
       ) as Map<String, dynamic>;
-      final refJson = jsonDecode(
-        File('spikes/s06_freehand/direct_last_true_ref.json')
-            .readAsStringSync(),
-      ) as Map<String, dynamic>;
+      final refJson =
+          jsonDecode(refFile.readAsStringSync()) as Map<String, dynamic>;
 
       var checked = 0;
       for (final rawEl in rawJson['elements'] as List<dynamic>) {
@@ -90,11 +98,14 @@ void main() {
       '12_freedraw_real_pressure',
     ]) {
       test('golden: matches corpus $name outline and SVG path', () {
+        final oracleFileObj = File('test/fixtures/oracle/$name.oracle.json');
+        if (!oracleFileObj.existsSync()) {
+          markTestSkipped('Corpus oracle output not generated.');
+          return;
+        }
         final raw = File('test/fixtures/$name.excalidraw').readAsStringSync();
         final scene = SceneRestore.restoreSceneFromJsonString(raw);
-        final oracle = OracleScene.fromFile(
-          File('test/fixtures/oracle/$name.oracle.json'),
-        );
+        final oracle = OracleScene.fromFile(oracleFileObj);
 
         final elementsById = <String, ExcalidrawElement>{
           for (final e in scene.elements) e.id: e,

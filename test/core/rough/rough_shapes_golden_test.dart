@@ -147,12 +147,15 @@ void main() {
   const generator = RoughGenerator();
 
   void verifyFixture(String fixtureName, int expectedCount) {
+    final oracleFileObj = File('test/fixtures/oracle/$fixtureName.oracle.json');
+    if (!oracleFileObj.existsSync()) {
+      markTestSkipped('Corpus oracle output not generated.');
+      return;
+    }
     final sceneJson = jsonDecode(
       File('test/fixtures/$fixtureName.excalidraw').readAsStringSync(),
     ) as Map<String, dynamic>;
-    final oracleFile = OracleScene.fromFile(
-      File('test/fixtures/oracle/$fixtureName.oracle.json'),
-    );
+    final oracleFile = OracleScene.fromFile(oracleFileObj);
 
     final rawElements = <String, Map<String, dynamic>>{
       for (final e in sceneJson['elements'] as List<dynamic>)

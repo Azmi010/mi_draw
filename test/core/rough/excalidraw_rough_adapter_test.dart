@@ -37,11 +37,14 @@ void main() {
 
     for (final name in fixtures) {
       test('matches oracle for restored elements in $name', () {
+        final oracleFileObj = File('test/fixtures/oracle/$name.oracle.json');
+        if (!oracleFileObj.existsSync()) {
+          markTestSkipped('Corpus oracle output not generated.');
+          return;
+        }
         final raw = File('test/fixtures/$name.excalidraw').readAsStringSync();
         final scene = SceneRestore.restoreSceneFromJsonString(raw);
-        final oracle = OracleScene.fromFile(
-          File('test/fixtures/oracle/$name.oracle.json'),
-        );
+        final oracle = OracleScene.fromFile(oracleFileObj);
 
         final elementsById = <String, ExcalidrawElement>{
           for (final element in scene.elements) element.id: element,

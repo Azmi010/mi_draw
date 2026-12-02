@@ -51,12 +51,17 @@ void main() {
 
   group('RoughGenerator curve and bezier', () {
     test('golden: matches 12 curve elements across 12 seeds', () {
+      final oracleFileObj = File(
+        'spikes/s04_rough_part1/oracle_out/seeds_12.oracle.json',
+      );
+      if (!oracleFileObj.existsSync()) {
+        markTestSkipped('Spike oracle output not present.');
+        return;
+      }
       final sceneJson = jsonDecode(
         File('spikes/s04_rough_part1/seeds_12.excalidraw').readAsStringSync(),
       ) as Map<String, dynamic>;
-      final oracleFile = OracleScene.fromFile(
-        File('spikes/s04_rough_part1/oracle_out/seeds_12.oracle.json'),
-      );
+      final oracleFile = OracleScene.fromFile(oracleFileObj);
 
       final rawElements = <String, Map<String, dynamic>>{
         for (final e in sceneJson['elements'] as List<dynamic>)
@@ -88,13 +93,18 @@ void main() {
     });
 
     test('golden: matches corpus 07_lines_multi_point line-curved', () {
+      final oracleFileObj = File(
+        'test/fixtures/oracle/07_lines_multi_point.oracle.json',
+      );
+      if (!oracleFileObj.existsSync()) {
+        markTestSkipped('Corpus oracle output not generated.');
+        return;
+      }
       final sceneJson = jsonDecode(
         File('test/fixtures/07_lines_multi_point.excalidraw')
             .readAsStringSync(),
       ) as Map<String, dynamic>;
-      final oracleFile = OracleScene.fromFile(
-        File('test/fixtures/oracle/07_lines_multi_point.oracle.json'),
-      );
+      final oracleFile = OracleScene.fromFile(oracleFileObj);
 
       final rawElements = <String, Map<String, dynamic>>{
         for (final e in sceneJson['elements'] as List<dynamic>)

@@ -1,3 +1,4 @@
+export 'render.dart';
 export 'src/core/core.dart';
 
 /// A Calculator.

@@ -26,7 +26,26 @@ Reference `CustomPainter` rendering numbers (`ShapeCache` + `1x` viewport cullin
 
 *(See [perf-cache.md](../spikes/perf-cache.md) and [sdk-and-web-renderer.md](../spikes/sdk-and-web-renderer.md) for full details.)*
 
-## 3. Upcoming Milestone Targets
+## 3. T1.30 Path Cache Check
+
+- **Run date:** 2026-12-02
+- **Harness:** `example/lib/benchmark.dart`, Flutter `--profile`
+- **Scene:** 500 elements; 4 seconds per phase; 8 warmup frames excluded
+- **Phases:** cold cache (capacity 1) and warm cache (capacity 2,000)
+- **Note:** Device models and Chrome version were not recorded. This synthetic repaint check is indicative, not a replacement for pan/zoom benchmarking.
+
+| Platform | Phase | Samples | Build mean / p95 (ms) | Raster mean / p95 (ms) | Total mean / p95 (ms) | Total frames >16.67 ms |
+|---|---|---:|---:|---:|---:|---:|
+| Android | Cold | 44 | 47.874 / 55.569 | 7.221 / 10.593 | 56.599 / 69.881 | 44 (100%) |
+| Android | Warm | 222 | 0.904 / 1.263 | 8.913 / 11.250 | 11.211 / 13.853 | 1 (0.45%) |
+| iOS | Cold | 227 | 4.994 / 6.132 | 0.442 / 0.489 | 5.637 / 6.854 | 0 (0%) |
+| iOS | Warm | 235 | 0.247 / 0.349 | 1.566 / 1.930 | 2.218 / 2.727 | 0 (0%) |
+| Chrome | Cold | 224 | 5.388 / 6.201 | 1.018 / 1.199 | 6.876 / 8.000 | 2 (0.89%) |
+| Chrome | Warm | 244 | 0.577 / 1.100 | 2.053 / 2.901 | 2.911 / 4.400 | 0 (0%) |
+
+Mean total time decreased by 80.2% on Android, 60.7% on iOS, and 57.7% on Chrome. Warm raster time increased on all three platforms, so improvement came from lower build time. Android warm p95 stayed below the 16.67 ms frame budget; its maximum was 19.869 ms.
+
+## 4. Upcoming Milestone Targets
 
 - **`T1.40` (M1 / v0.1):** Benchmark 500 elements using actual `MiDrawCanvas` + `ShapeCache` + culling (`FlutterFrameProbe`).
 - **`T2.33` (M2 / v0.2):** Benchmark and optimize the editor to meet NFR-01 (`<= 16.67 ms`/frame on mid-range devices).

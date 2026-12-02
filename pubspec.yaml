@@ -11,6 +11,8 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  flutter_svg: ^2.5.1
+  material_ui: ^1.1.0
 
 dev_dependencies:
   flutter_test:
@@ -22,6 +24,17 @@ dev_dependencies:
 
 # The following section is specific to Flutter packages.
 flutter:
+  fonts:
+    - family: MiDrawNunito
+      fonts:
+        - asset: assets/fonts/Nunito[wght].ttf
+          weight: 500
+    - family: MiDrawLilitaOne
+      fonts:
+        - asset: assets/fonts/LilitaOne-Regular.ttf
+    - family: MiDrawComicShanns
+      fonts:
+        - asset: assets/fonts/ComicShannsMono-Regular.ttf
 
   # To add assets to your package, add an assets section, like this:
   # assets:

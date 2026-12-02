@@ -14,9 +14,7 @@ OracleDrawable _toOracleDrawable(Drawable drawable) => OracleDrawable(
       .map(
         (s) => OracleOpSet(
           type: s.type.name,
-          ops: s.ops
-              .map((o) => OracleOp(op: o.op.name, data: o.data))
-              .toList(),
+          ops: s.ops.map((o) => OracleOp(op: o.op.name, data: o.data)).toList(),
           svgPathExact: '',
           svgPathRounded: '',
         ),
@@ -53,13 +51,9 @@ void main() {
 
   group('RoughGenerator curve and bezier', () {
     test('golden: matches 12 curve elements across 12 seeds', () {
-      final sceneJson =
-          jsonDecode(
-                File(
-                  'spikes/s04_rough_part1/seeds_12.excalidraw',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
+      final sceneJson = jsonDecode(
+        File('spikes/s04_rough_part1/seeds_12.excalidraw').readAsStringSync(),
+      ) as Map<String, dynamic>;
       final oracleFile = OracleScene.fromFile(
         File('spikes/s04_rough_part1/oracle_out/seeds_12.oracle.json'),
       );
@@ -80,10 +74,7 @@ void main() {
             .map((p) => Point2D.fromJson(p as List<Object?>))
             .toList();
 
-        final drawable = generator.curve(
-          points,
-          _linearOptionsFromJson(raw),
-        );
+        final drawable = generator.curve(points, _linearOptionsFromJson(raw));
 
         expect(
           [_toOracleDrawable(drawable)],
@@ -97,13 +88,10 @@ void main() {
     });
 
     test('golden: matches corpus 07_lines_multi_point line-curved', () {
-      final sceneJson =
-          jsonDecode(
-                File(
-                  'test/fixtures/07_lines_multi_point.excalidraw',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
+      final sceneJson = jsonDecode(
+        File('test/fixtures/07_lines_multi_point.excalidraw')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
       final oracleFile = OracleScene.fromFile(
         File('test/fixtures/oracle/07_lines_multi_point.oracle.json'),
       );
@@ -124,10 +112,7 @@ void main() {
             .map((p) => Point2D.fromJson(p as List<Object?>))
             .toList();
 
-        final drawable = generator.curve(
-          points,
-          _linearOptionsFromJson(raw),
-        );
+        final drawable = generator.curve(points, _linearOptionsFromJson(raw));
 
         expect(
           [_toOracleDrawable(drawable)],
@@ -198,11 +183,7 @@ void main() {
         const Point2D(40, 100),
         const Point2D(80, -50),
         const Point2D(120, 40),
-        RoughOptions(
-          seed: 1337,
-          disableMultiStroke: true,
-          roughness: 1.5,
-        ),
+        RoughOptions(seed: 1337, disableMultiStroke: true, roughness: 1.5),
       );
       expect(
         [_toOracleDrawable(singleStrokeDrawable)],
@@ -239,11 +220,7 @@ void main() {
         const Point2D(25, 40),
         const Point2D(75, 40),
         const Point2D(95, 10),
-        RoughOptions(
-          seed: 7,
-          preserveVertices: true,
-          roughness: 2,
-        ),
+        RoughOptions(seed: 7, preserveVertices: true, roughness: 2),
       );
       expect(
         [_toOracleDrawable(preserveDrawable)],
@@ -292,10 +269,10 @@ void main() {
       expect(generator.curve(const []).sets.single.ops, isEmpty);
       expect(generator.curve(const [Point2D(5, 5)]).sets.single.ops, isEmpty);
 
-      final twoPt = generator.curve(
-        const [Point2D(0, 0), Point2D(100, 50)],
-        RoughOptions(seed: 1, disableMultiStroke: true),
-      );
+      final twoPt = generator.curve(const [
+        Point2D(0, 0),
+        Point2D(100, 50),
+      ], RoughOptions(seed: 1, disableMultiStroke: true));
       expect(twoPt.sets.single.ops, hasLength(2));
       expect(twoPt.sets.single.ops[0].op, OpType.move);
       expect(twoPt.sets.single.ops[1].op, OpType.bcurveTo);

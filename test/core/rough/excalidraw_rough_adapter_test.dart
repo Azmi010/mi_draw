@@ -12,9 +12,7 @@ OracleDrawable _toOracleDrawable(Drawable drawable) => OracleDrawable(
       .map(
         (s) => OracleOpSet(
           type: s.type.name,
-          ops: s.ops
-              .map((o) => OracleOp(op: o.op.name, data: o.data))
-              .toList(),
+          ops: s.ops.map((o) => OracleOp(op: o.op.name, data: o.data)).toList(),
           svgPathExact: '',
           svgPathRounded: '',
         ),
@@ -59,9 +57,9 @@ void main() {
               element is ExcalidrawEllipseElement ||
               element is ExcalidrawDiamondElement ||
               element is ExcalidrawLineElement) {
-            final actual = generateElementDrawables(
-              element,
-            ).map(_toOracleDrawable).toList();
+            final actual = generateElementDrawables(element)
+                .map(_toOracleDrawable)
+                .toList();
             expect(
               actual,
               matchesOracleDrawables(oracleElement.drawables),

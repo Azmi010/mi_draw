@@ -153,15 +153,12 @@ List<Drawable> generateElementDrawables(
     final roundness = element.roundness;
     if (roundness == null) {
       return <Drawable>[
-        generator.polygon(
-          [
-            Point2D(topX, topY),
-            Point2D(rightX, rightY),
-            Point2D(bottomX, bottomY),
-            Point2D(leftX, leftY),
-          ],
-          options,
-        ),
+        generator.polygon([
+          Point2D(topX, topY),
+          Point2D(rightX, rightY),
+          Point2D(bottomX, bottomY),
+          Point2D(leftX, leftY),
+        ], options),
       ];
     }
     final vRad = getCornerRadius((topX - leftX).abs(), roundness);

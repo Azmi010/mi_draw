@@ -25,10 +25,7 @@ class RoughGenerator {
   }
 
   /// Generates an open sketchy polyline through [points].
-  Drawable linearPath(
-    List<Point2D> points, [
-    RoughOptions? options,
-  ]) {
+  Drawable linearPath(List<Point2D> points, [RoughOptions? options]) {
     final o = (options ?? RoughOptions()).copyWith();
     return Drawable(
       shape: 'linearPath',
@@ -37,10 +34,7 @@ class RoughGenerator {
   }
 
   /// Generates a sketchy cardinal spline curve through [points].
-  Drawable curve(
-    List<Point2D> points, [
-    RoughOptions? options,
-  ]) {
+  Drawable curve(List<Point2D> points, [RoughOptions? options]) {
     if (points.length < 2) {
       return const Drawable(
         shape: 'curve',
@@ -54,15 +48,13 @@ class RoughGenerator {
       if (o.fillStyle == 'solid') {
         final fillOpts = o.copyWith(
           disableMultiStroke: true,
-          roughness:
-              o.roughness != 0 ? (o.roughness + o.fillShapeRoughnessGain) : 0,
+          roughness: o.roughness != 0
+              ? (o.roughness + o.fillShapeRoughnessGain)
+              : 0,
         )..randomizer = o.randomizer;
         final fillShape = _curveOpSet(points, fillOpts);
         paths.add(
-          OpSet(
-            type: OpSetType.fillPath,
-            ops: _mergedShape(fillShape.ops),
-          ),
+          OpSet(type: OpSetType.fillPath, ops: _mergedShape(fillShape.ops)),
         );
       } else {
         final bcurve = curveToBezier(points);
@@ -141,10 +133,7 @@ class RoughGenerator {
   }
 
   /// Generates a closed sketchy polygon through [points].
-  Drawable polygon(
-    List<Point2D> points, [
-    RoughOptions? options,
-  ]) {
+  Drawable polygon(List<Point2D> points, [RoughOptions? options]) {
     final o = (options ?? RoughOptions()).copyWith();
     final paths = <OpSet>[];
     final outline = _linearPathOpSet(points, close: true, o: o);
@@ -202,10 +191,7 @@ class RoughGenerator {
   ///
   /// Used by Excalidraw for rounded rectangles, rounded diamonds, and elbow
   /// arrows.
-  Drawable path(
-    String d, [
-    RoughOptions? options,
-  ]) {
+  Drawable path(String d, [RoughOptions? options]) {
     final o = (options ?? RoughOptions()).copyWith();
     if (d.isEmpty) {
       return const Drawable(shape: 'path', sets: []);
@@ -228,10 +214,7 @@ class RoughGenerator {
           )..randomizer = o.randomizer;
           final fillShape = _svgPathOpSet(sanitized, fillOpts);
           paths.add(
-            OpSet(
-              type: OpSetType.fillPath,
-              ops: _mergedShape(fillShape.ops),
-            ),
+            OpSet(type: OpSetType.fillPath, ops: _mergedShape(fillShape.ops)),
           );
         } else {
           paths.add(_solidFillPolygon(sets, o));
@@ -252,10 +235,7 @@ class RoughGenerator {
     double x2,
     double y2,
     RoughOptions o,
-  ) => OpSet(
-    type: OpSetType.path,
-    ops: _doubleLine(x1, y1, x2, y2, o),
-  );
+  ) => OpSet(type: OpSetType.path, ops: _doubleLine(x1, y1, x2, y2, o));
 
   OpSet _linearPathOpSet(
     List<Point2D> points, {
@@ -289,13 +269,7 @@ class RoughGenerator {
       }
       return OpSet(type: OpSetType.path, ops: ops);
     } else if (len == 2) {
-      return _lineOpSet(
-        points[0].x,
-        points[0].y,
-        points[1].x,
-        points[1].y,
-        o,
-      );
+      return _lineOpSet(points[0].x, points[0].y, points[1].x, points[1].y, o);
     }
     return const OpSet(type: OpSetType.path, ops: []);
   }
@@ -347,11 +321,7 @@ class RoughGenerator {
     return _curve(ps, null, o);
   }
 
-  List<Op> _curve(
-    List<Point2D> points,
-    Point2D? closePoint,
-    RoughOptions o,
-  ) {
+  List<Op> _curve(List<Point2D> points, Point2D? closePoint, RoughOptions o) {
     final len = points.length;
     final ops = <Op>[];
     if (len > 3) {
@@ -393,13 +363,7 @@ class RoughGenerator {
         );
     } else if (len == 2) {
       ops.addAll(
-        _doubleLine(
-          points[0].x,
-          points[0].y,
-          points[1].x,
-          points[1].y,
-          o,
-        ),
+        _doubleLine(points[0].x, points[0].y, points[1].x, points[1].y, o),
       );
     }
     return ops;
@@ -469,10 +433,7 @@ class RoughGenerator {
     return out;
   }
 
-  OpSet _solidFillPolygon(
-    List<List<Point2D>> polygonList,
-    RoughOptions o,
-  ) {
+  OpSet _solidFillPolygon(List<List<Point2D>> polygonList, RoughOptions o) {
     final ops = <Op>[];
     for (final points in polygonList) {
       if (points.isNotEmpty) {
@@ -499,10 +460,7 @@ class RoughGenerator {
     return OpSet(type: OpSetType.fillPath, ops: ops);
   }
 
-  OpSet _patternFillPolygons(
-    List<List<Point2D>> polygonList,
-    RoughOptions o,
-  ) {
+  OpSet _patternFillPolygons(List<List<Point2D>> polygonList, RoughOptions o) {
     switch (o.fillStyle) {
       case 'zigzag':
         return _zigzagFillPolygons(polygonList, o);
@@ -514,10 +472,7 @@ class RoughGenerator {
     }
   }
 
-  OpSet _zigzagFillPolygons(
-    List<List<Point2D>> polygonList,
-    RoughOptions o,
-  ) {
+  OpSet _zigzagFillPolygons(List<List<Point2D>> polygonList, RoughOptions o) {
     var gap = o.hachureGap;
     if (gap < 0) {
       gap = o.strokeWidth * 4;
@@ -549,10 +504,7 @@ class RoughGenerator {
     );
   }
 
-  OpSet _hachureFillPolygons(
-    List<List<Point2D>> polygonList,
-    RoughOptions o,
-  ) {
+  OpSet _hachureFillPolygons(List<List<Point2D>> polygonList, RoughOptions o) {
     final lines = _polygonHachureLines(polygonList, o);
     return OpSet(type: OpSetType.fillSketch, ops: _renderFillLines(lines, o));
   }
@@ -609,7 +561,9 @@ class RoughGenerator {
   }
 
   OpSet _svgPathOpSet(String pathData, RoughOptions o) {
-    final segments = normalizeSvgPath(absolutizeSvgPath(parseSvgPath(pathData)));
+    final segments = normalizeSvgPath(
+      absolutizeSvgPath(parseSvgPath(pathData)),
+    );
     final ops = <Op>[];
     var first = const Point2D(0, 0);
     var current = const Point2D(0, 0);
@@ -724,10 +678,7 @@ class RoughGenerator {
         Point2D(cx + rx * math.cos(-inc), cy + ry * math.sin(-inc)),
       );
       for (var angle = 0.0; angle <= math.pi * 2; angle = angle + inc) {
-        final p = Point2D(
-          cx + rx * math.cos(angle),
-          cy + ry * math.sin(angle),
-        );
+        final p = Point2D(cx + rx * math.cos(angle), cy + ry * math.sin(angle));
         corePoints.add(p);
         allPoints.add(p);
       }
@@ -738,8 +689,12 @@ class RoughGenerator {
       final radOffset = _offsetOpt(0.5, o) - (math.pi / 2);
       allPoints.add(
         Point2D(
-          _offsetOpt(offset, o) + cx + 0.9 * rx * math.cos(radOffset - increment),
-          _offsetOpt(offset, o) + cy + 0.9 * ry * math.sin(radOffset - increment),
+          _offsetOpt(offset, o) +
+              cx +
+              0.9 * rx * math.cos(radOffset - increment),
+          _offsetOpt(offset, o) +
+              cy +
+              0.9 * ry * math.sin(radOffset - increment),
         ),
       );
       final endAngle = math.pi * 2 + radOffset - 0.01;
@@ -764,8 +719,12 @@ class RoughGenerator {
         )
         ..add(
           Point2D(
-            _offsetOpt(offset, o) + cx + 0.98 * rx * math.cos(radOffset + overlap),
-            _offsetOpt(offset, o) + cy + 0.98 * ry * math.sin(radOffset + overlap),
+            _offsetOpt(offset, o) +
+                cx +
+                0.98 * rx * math.cos(radOffset + overlap),
+            _offsetOpt(offset, o) +
+                cy +
+                0.98 * ry * math.sin(radOffset + overlap),
           ),
         )
         ..add(
@@ -792,14 +751,9 @@ class RoughGenerator {
     double max,
     RoughOptions ops, [
     double roughnessGain = 1,
-  ]) =>
-      ops.roughness * roughnessGain * ((_random(ops) * (max - min)) + min);
+  ]) => ops.roughness * roughnessGain * ((_random(ops) * (max - min)) + min);
 
-  double _offsetOpt(
-    double x,
-    RoughOptions ops, [
-    double roughnessGain = 1,
-  ]) =>
+  double _offsetOpt(double x, RoughOptions ops, [double roughnessGain = 1]) =>
       _offset(-x, x, ops, roughnessGain);
 
   List<Op> _doubleLine(
@@ -810,8 +764,9 @@ class RoughGenerator {
     RoughOptions o, {
     bool filling = false,
   }) {
-    final singleStroke =
-        filling ? o.disableMultiStrokeFill : o.disableMultiStroke;
+    final singleStroke = filling
+        ? o.disableMultiStrokeFill
+        : o.disableMultiStroke;
     final o1 = _line(x1, y1, x2, y2, o, move: true, overlay: false);
     if (singleStroke) {
       return o1;
@@ -918,20 +873,14 @@ class _EllipseParams {
 }
 
 class _EllipseResult {
-  const _EllipseResult({
-    required this.estimatedPoints,
-    required this.opset,
-  });
+  const _EllipseResult({required this.estimatedPoints, required this.opset});
 
   final List<Point2D> estimatedPoints;
   final OpSet opset;
 }
 
 class _EllipsePoints {
-  const _EllipsePoints({
-    required this.allPoints,
-    required this.corePoints,
-  });
+  const _EllipsePoints({required this.allPoints, required this.corePoints});
 
   final List<Point2D> allPoints;
   final List<Point2D> corePoints;

@@ -114,10 +114,14 @@ const double _rateOfPressureChange = 0.275;
 const double _fixedPi = math.pi + 0.0001;
 
 List<double> _neg(List<double> a) => <double>[-a[0], -a[1]];
-List<double> _add(List<double> a, List<double> b) =>
-    <double>[a[0] + b[0], a[1] + b[1]];
-List<double> _sub(List<double> a, List<double> b) =>
-    <double>[a[0] - b[0], a[1] - b[1]];
+List<double> _add(List<double> a, List<double> b) => <double>[
+  a[0] + b[0],
+  a[1] + b[1],
+];
+List<double> _sub(List<double> a, List<double> b) => <double>[
+  a[0] - b[0],
+  a[1] - b[1],
+];
 List<double> _mul(List<double> a, double n) => <double>[a[0] * n, a[1] * n];
 List<double> _div(List<double> a, double n) => <double>[a[0] / n, a[1] / n];
 List<double> _per(List<double> a) => <double>[a[1], -a[0]];
@@ -155,8 +159,7 @@ double _getStrokeRadius(
   double thinning,
   double pressure,
   double Function(double) easing,
-) =>
-    size * easing(0.5 - thinning * (0.5 - pressure));
+) => size * easing(0.5 - thinning * (0.5 - pressure));
 
 /// Processes raw [points] into streamlined [StrokePoint] samples.
 List<StrokePoint> getStrokePoints(
@@ -172,9 +175,7 @@ List<StrokePoint> getStrokePoints(
   final isComplete = options.last;
   final t = 0.15 + (1 - streamline) * 0.85;
 
-  var pts = points
-      .map((p) => <double?>[p.x, p.y, p.pressure])
-      .toList();
+  var pts = points.map((p) => <double?>[p.x, p.y, p.pressure]).toList();
 
   if (pts.length == 2) {
     final last = pts[1];
@@ -214,8 +215,9 @@ List<StrokePoint> getStrokePoints(
 
   for (var i = 1; i < pts.length; i++) {
     final currPt = <double>[pts[i][0]!, pts[i][1]!];
-    final point =
-        (isComplete && i == maxIdx) ? currPt : _lrp(prev.point, currPt, t);
+    final point = (isComplete && i == maxIdx)
+        ? currPt
+        : _lrp(prev.point, currPt, t);
 
     if (_isEqual(prev.point, point)) {
       continue;
@@ -242,8 +244,9 @@ List<StrokePoint> getStrokePoints(
     strokePoints.add(prev);
   }
 
-  strokePoints[0].vector =
-      strokePoints.length > 1 ? strokePoints[1].vector : <double>[0, 0];
+  strokePoints[0].vector = strokePoints.length > 1
+      ? strokePoints[1].vector
+      : <double>[0, 0];
 
   return strokePoints;
 }
@@ -265,48 +268,45 @@ List<Point2D> getStrokeOutlinePoints(
   final capStart = start.cap;
   final taperStartEase = start.easing ?? (double t) => t * (2 - t);
   final capEnd = end.cap;
-  final taperEndEase = end.easing ?? (double t) {
-    final r = t - 1;
-    return r * r * r + 1;
-  };
+  final taperEndEase =
+      end.easing ??
+      (double t) {
+        final r = t - 1;
+        return r * r * r + 1;
+      };
 
   if (points.isEmpty || size <= 0) {
     return const <Point2D>[];
   }
 
   final totalLength = points.last.runningLength;
-  final taperStart =
-      start.taperToLength ? math.max(size, totalLength) : start.taper;
-  final taperEnd =
-      end.taperToLength ? math.max(size, totalLength) : end.taper;
+  final taperStart = start.taperToLength
+      ? math.max(size, totalLength)
+      : start.taper;
+  final taperEnd = end.taperToLength ? math.max(size, totalLength) : end.taper;
 
   final minDistance = math.pow(size * smoothing, 2).toDouble();
 
   final leftPts = <List<double>>[];
   final rightPts = <List<double>>[];
 
-  var prevPressure = points.take(10).fold<double>(
-    points[0].pressure,
-    (acc, curr) {
-      var pressure = curr.pressure;
-      if (simulatePressure) {
-        final sp = math.min<double>(1, curr.distance / size);
-        final rp = math.min<double>(1, 1 - sp);
-        pressure = math.min<double>(
-          1,
-          acc + (rp - acc) * (sp * _rateOfPressureChange),
-        );
-      }
-      return (acc + pressure) / 2;
-    },
-  );
+  var prevPressure = points.take(10).fold<double>(points[0].pressure, (
+    acc,
+    curr,
+  ) {
+    var pressure = curr.pressure;
+    if (simulatePressure) {
+      final sp = math.min<double>(1, curr.distance / size);
+      final rp = math.min<double>(1, 1 - sp);
+      pressure = math.min<double>(
+        1,
+        acc + (rp - acc) * (sp * _rateOfPressureChange),
+      );
+    }
+    return (acc + pressure) / 2;
+  });
 
-  var radius = _getStrokeRadius(
-    size,
-    thinning,
-    points.last.pressure,
-    easing,
-  );
+  var radius = _getStrokeRadius(size, thinning, points.last.pressure, easing);
   double? firstRadius;
   var prevVector = points[0].vector;
   var pl = points[0].point;
@@ -475,5 +475,4 @@ List<Point2D> getStrokeOutlinePoints(
 List<Point2D> getStroke(
   List<FreehandInputPoint> points, [
   FreehandOptions options = const FreehandOptions(),
-]) =>
-    getStrokeOutlinePoints(getStrokePoints(points, options), options);
+]) => getStrokeOutlinePoints(getStrokePoints(points, options), options);

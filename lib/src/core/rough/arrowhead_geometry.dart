@@ -251,15 +251,12 @@ List<Drawable> generateArrowheadDrawables(
         roughness: math.min<double>(1, options.roughness),
       );
       return <Drawable>[
-        generator.polygon(
-          [
-            Point2D(pts[0], pts[1]),
-            Point2D(pts[2], pts[3]),
-            Point2D(pts[4], pts[5]),
-            Point2D(pts[0], pts[1]),
-          ],
-          headOpts,
-        ),
+        generator.polygon([
+          Point2D(pts[0], pts[1]),
+          Point2D(pts[2], pts[3]),
+          Point2D(pts[4], pts[5]),
+          Point2D(pts[0], pts[1]),
+        ], headOpts),
       ];
 
     case Arrowhead.diamond:
@@ -273,16 +270,13 @@ List<Drawable> generateArrowheadDrawables(
         roughness: math.min<double>(1, options.roughness),
       );
       return <Drawable>[
-        generator.polygon(
-          [
-            Point2D(pts[0], pts[1]),
-            Point2D(pts[2], pts[3]),
-            Point2D(pts[4], pts[5]),
-            Point2D(pts[6], pts[7]),
-            Point2D(pts[0], pts[1]),
-          ],
-          headOpts,
-        ),
+        generator.polygon([
+          Point2D(pts[0], pts[1]),
+          Point2D(pts[2], pts[3]),
+          Point2D(pts[4], pts[5]),
+          Point2D(pts[6], pts[7]),
+          Point2D(pts[0], pts[1]),
+        ], headOpts),
       ];
 
     case Arrowhead.crowfootOne:

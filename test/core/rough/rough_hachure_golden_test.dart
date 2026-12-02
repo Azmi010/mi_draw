@@ -14,9 +14,7 @@ OracleDrawable _toOracleDrawable(Drawable drawable) => OracleDrawable(
       .map(
         (s) => OracleOpSet(
           type: s.type.name,
-          ops: s.ops
-              .map((o) => OracleOp(op: o.op.name, data: o.data))
-              .toList(),
+          ops: s.ops.map((o) => OracleOp(op: o.op.name, data: o.data)).toList(),
           svgPathExact: '',
           svgPathRounded: '',
         ),
@@ -108,15 +106,12 @@ Drawable _generateFilledElement(
     case 'diamond':
       final topX = (w / 2).floorToDouble() + 1;
       final rightY = (h / 2).floorToDouble() + 1;
-      return generator.polygon(
-        [
-          Point2D(topX, 0),
-          Point2D(w, rightY),
-          Point2D(topX, h),
-          Point2D(0, rightY),
-        ],
-        opts,
-      );
+      return generator.polygon([
+        Point2D(topX, 0),
+        Point2D(w, rightY),
+        Point2D(topX, h),
+        Point2D(0, rightY),
+      ], opts);
     case 'line':
       final pts = (raw['points'] as List<dynamic>)
           .map((p) => Point2D.fromJson(p as List<Object?>))
@@ -132,13 +127,10 @@ void main() {
 
   group('RoughGenerator hachure and cross-hatch fills', () {
     test('golden: 60 hachure/cross-hatch elements across 10 seeds', () {
-      final sceneJson =
-          jsonDecode(
-                File(
-                  'spikes/s05_rough_part2/fills_10seeds.excalidraw',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
+      final sceneJson = jsonDecode(
+        File('spikes/s05_rough_part2/fills_10seeds.excalidraw')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
       final oracleFile = OracleScene.fromFile(
         File('spikes/s05_rough_part2/oracle_out/fills_10seeds.oracle.json'),
       );
@@ -169,13 +161,9 @@ void main() {
     });
 
     test('golden: corpus 05_fills_all_styles hachure & cross-hatch', () {
-      final sceneJson =
-          jsonDecode(
-                File(
-                  'test/fixtures/05_fills_all_styles.excalidraw',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
+      final sceneJson = jsonDecode(
+        File('test/fixtures/05_fills_all_styles.excalidraw').readAsStringSync(),
+      ) as Map<String, dynamic>;
       final oracleFile = OracleScene.fromFile(
         File('test/fixtures/oracle/05_fills_all_styles.oracle.json'),
       );

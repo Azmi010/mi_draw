@@ -43,10 +43,9 @@ List<Point2D> getFreeDrawOutline(ExcalidrawFreedrawElement element) {
   );
 }
 
-String _fmtNum(double v) =>
-    v.truncateToDouble() == v && v.abs() < 1e15
-        ? v.toInt().toString()
-        : v.toString();
+String _fmtNum(double v) => v.truncateToDouble() == v && v.abs() < 1e15
+    ? v.toInt().toString()
+    : v.toString();
 
 /// Serializes a freehand [outline] polygon into Excalidraw's quadratic SVG
 /// path string (2-decimal fixed precision).

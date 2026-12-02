@@ -15,12 +15,7 @@ List<Point2D> curveToBezier(
   }
   final out = <Point2D>[];
   if (len == 3) {
-    out.addAll([
-      pointsIn[0],
-      pointsIn[1],
-      pointsIn[2],
-      pointsIn[2],
-    ]);
+    out.addAll([pointsIn[0], pointsIn[1], pointsIn[2], pointsIn[2]]);
   } else {
     final points = <Point2D>[pointsIn[0], pointsIn[0]];
     for (var i = 1; i < pointsIn.length; i++) {
@@ -56,10 +51,8 @@ double _distSq(Point2D p1, Point2D p2) {
 
 double _dist(Point2D p1, Point2D p2) => math.sqrt(_distSq(p1, p2));
 
-Point2D _lerpPt(Point2D a, Point2D b, double t) => Point2D(
-  a.x + (b.x - a.x) * t,
-  a.y + (b.y - a.y) * t,
-);
+Point2D _lerpPt(Point2D a, Point2D b, double t) =>
+    Point2D(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
 
 double _distToSegSq(Point2D p, Point2D v, Point2D w) {
   final l2 = _distSq(v, w);
@@ -159,8 +152,8 @@ List<Point2D> _simplifyPoints(
 /// Simplifies a polyline [points] using Ramer-Douglas-Peucker with [distance].
 List<Point2D> simplifyPoints(List<Point2D> points, double distance) =>
     points.isEmpty
-        ? const []
-        : _simplifyPoints(points, 0, points.length, distance, []);
+    ? const []
+    : _simplifyPoints(points, 0, points.length, distance, []);
 
 /// Samples points along cubic Bézier segments in [points] (`[start, cp1, cp2, end, ...]`).
 List<Point2D> pointsOnBezierCurves(
@@ -219,8 +212,9 @@ List<List<Point2D>> pointsOnPath(
         currentPoints.add(Point2D(seg.data[0], seg.data[1]));
       case 'C':
         if (pendingCurve.isEmpty) {
-          final lastPoint =
-              currentPoints.isNotEmpty ? currentPoints.last : start;
+          final lastPoint = currentPoints.isNotEmpty
+              ? currentPoints.last
+              : start;
           pendingCurve.add(lastPoint);
         }
         pendingCurve

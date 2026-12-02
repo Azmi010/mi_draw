@@ -62,7 +62,9 @@ List<HachureLine> hachureLines(
   final gap = math.max(hachureGap, 0.1);
   final polygonList = <List<List<double>>>[
     for (final poly in polygons)
-      [for (final pt in poly) [pt.x, pt.y]],
+      [
+        for (final pt in poly) [pt.x, pt.y],
+      ],
   ];
 
   if (angle != 0) {
@@ -70,15 +72,9 @@ List<HachureLine> hachureLines(
       _rotatePoints(polygon, 0, 0, angle);
     }
   }
-  final rawLines = _straightHachureLines(
-    polygonList,
-    gap,
-    hachureStepOffset,
-  );
+  final rawLines = _straightHachureLines(polygonList, gap, hachureStepOffset);
   if (angle != 0) {
-    final linePoints = <List<double>>[
-      for (final line in rawLines) ...line,
-    ];
+    final linePoints = <List<double>>[for (final line in rawLines) ...line];
     _rotatePoints(linePoints, 0, 0, -angle);
   }
   return [

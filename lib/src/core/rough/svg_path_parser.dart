@@ -512,10 +512,7 @@ List<List<double>> _arcToCubicCurves(
   final hy = 4 / 3 * ry * t;
 
   final m1 = [sx, sy];
-  final m2 = [
-    2 * m1[0] - (sx + hx * s1),
-    2 * m1[1] - (sy - hy * c1),
-  ];
+  final m2 = [2 * m1[0] - (sx + hx * s1), 2 * m1[1] - (sy - hy * c1)];
   final m3 = [ex + hx * s2, ey - hy * c2];
   final m4 = [ex, ey];
 

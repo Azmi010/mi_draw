@@ -14,9 +14,7 @@ OracleDrawable _toOracleDrawable(Drawable drawable) => OracleDrawable(
       .map(
         (s) => OracleOpSet(
           type: s.type.name,
-          ops: s.ops
-              .map((o) => OracleOp(op: o.op.name, data: o.data))
-              .toList(),
+          ops: s.ops.map((o) => OracleOp(op: o.op.name, data: o.data)).toList(),
           svgPathExact: '',
           svgPathRounded: '',
         ),
@@ -64,10 +62,7 @@ RoughOptions _shapeOptionsFromJson(
   final isSmall = minSize < 20 || maxSize < 50;
   var adjustedRoughness = roughness;
   if (isSmall && !(hasRoundness && minSize >= 15)) {
-    adjustedRoughness = math.min(
-      roughness / (maxSize < 10 ? 3 : 2),
-      2.5,
-    );
+    adjustedRoughness = math.min(roughness / (maxSize < 10 ? 3 : 2), 2.5);
   }
 
   return RoughOptions(
@@ -119,15 +114,12 @@ Drawable _generateShapeForFixture(
       const leftX = 0.0;
       final leftY = rightY;
       if (roundness == null) {
-        return generator.polygon(
-          [
-            Point2D(topX, topY),
-            Point2D(rightX, rightY),
-            Point2D(bottomX, bottomY),
-            Point2D(leftX, leftY),
-          ],
-          opts,
-        );
+        return generator.polygon([
+          Point2D(topX, topY),
+          Point2D(rightX, rightY),
+          Point2D(bottomX, bottomY),
+          Point2D(leftX, leftY),
+        ], opts);
       }
       final vRad = _getCornerRadius((topX - leftX).abs(), roundness);
       final hRad = _getCornerRadius((rightY - topY).abs(), roundness);
@@ -155,11 +147,9 @@ void main() {
   const generator = RoughGenerator();
 
   void verifyFixture(String fixtureName, int expectedCount) {
-    final sceneJson =
-        jsonDecode(
-              File('test/fixtures/$fixtureName.excalidraw').readAsStringSync(),
-            )
-            as Map<String, dynamic>;
+    final sceneJson = jsonDecode(
+      File('test/fixtures/$fixtureName.excalidraw').readAsStringSync(),
+    ) as Map<String, dynamic>;
     final oracleFile = OracleScene.fromFile(
       File('test/fixtures/oracle/$fixtureName.oracle.json'),
     );
@@ -207,12 +197,18 @@ void main() {
       );
       expect(d.shape, 'ellipse');
       expect(d.sets.single.ops.first.op, OpType.move);
-      expect(d.sets.single.ops.skip(1).every((o) => o.op == OpType.bcurveTo), isTrue);
+      expect(
+        d.sets.single.ops.skip(1).every((o) => o.op == OpType.bcurveTo),
+        isTrue,
+      );
     });
 
     test('path handles empty string and Z close commands', () {
       expect(generator.path('').sets, isEmpty);
-      final closed = generator.path('M 0 0 L 40 0 L 40 40 Z', RoughOptions(seed: 5));
+      final closed = generator.path(
+        'M 0 0 L 40 0 L 40 40 Z',
+        RoughOptions(seed: 5),
+      );
       expect(closed.shape, 'path');
       expect(closed.sets.single.ops, isNotEmpty);
     });

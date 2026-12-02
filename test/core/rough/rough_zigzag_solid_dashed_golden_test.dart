@@ -14,9 +14,7 @@ OracleDrawable _toOracleDrawable(Drawable drawable) => OracleDrawable(
       .map(
         (s) => OracleOpSet(
           type: s.type.name,
-          ops: s.ops
-              .map((o) => OracleOp(op: o.op.name, data: o.data))
-              .toList(),
+          ops: s.ops.map((o) => OracleOp(op: o.op.name, data: o.data)).toList(),
           svgPathExact: '',
           svgPathRounded: '',
         ),
@@ -105,15 +103,12 @@ Drawable _generateElement(RoughGenerator generator, Map<String, dynamic> raw) {
     case 'diamond':
       final topX = (w / 2).floorToDouble() + 1;
       final rightY = (h / 2).floorToDouble() + 1;
-      return generator.polygon(
-        [
-          Point2D(topX, 0),
-          Point2D(w, rightY),
-          Point2D(topX, h),
-          Point2D(0, rightY),
-        ],
-        opts,
-      );
+      return generator.polygon([
+        Point2D(topX, 0),
+        Point2D(w, rightY),
+        Point2D(topX, h),
+        Point2D(0, rightY),
+      ], opts);
     case 'line':
       final pts = (raw['points'] as List<dynamic>)
           .map((p) => Point2D.fromJson(p as List<Object?>))
@@ -129,13 +124,10 @@ void main() {
 
   group('RoughGenerator zigzag, solid, dashed, and dotted', () {
     test('golden: 60 zigzag/solid elements across 10 seeds', () {
-      final sceneJson =
-          jsonDecode(
-                File(
-                  'spikes/s05_rough_part2/fills_10seeds.excalidraw',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
+      final sceneJson = jsonDecode(
+        File('spikes/s05_rough_part2/fills_10seeds.excalidraw')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
       final oracleFile = OracleScene.fromFile(
         File('spikes/s05_rough_part2/oracle_out/fills_10seeds.oracle.json'),
       );
@@ -166,13 +158,9 @@ void main() {
     });
 
     test('golden: corpus 05_fills_all_styles zigzag & solid', () {
-      final sceneJson =
-          jsonDecode(
-                File(
-                  'test/fixtures/05_fills_all_styles.excalidraw',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
+      final sceneJson = jsonDecode(
+        File('test/fixtures/05_fills_all_styles.excalidraw').readAsStringSync(),
+      ) as Map<String, dynamic>;
       final oracleFile = OracleScene.fromFile(
         File('test/fixtures/oracle/05_fills_all_styles.oracle.json'),
       );
@@ -205,13 +193,10 @@ void main() {
     });
 
     test('golden: corpus 06_strokes_and_roughness (dashed, dotted, tiny)', () {
-      final sceneJson =
-          jsonDecode(
-                File(
-                  'test/fixtures/06_strokes_and_roughness.excalidraw',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
+      final sceneJson = jsonDecode(
+        File('test/fixtures/06_strokes_and_roughness.excalidraw')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
       final oracleFile = OracleScene.fromFile(
         File('test/fixtures/oracle/06_strokes_and_roughness.oracle.json'),
       );

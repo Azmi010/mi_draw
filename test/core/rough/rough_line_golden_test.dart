@@ -14,9 +14,7 @@ OracleDrawable _toOracleDrawable(Drawable drawable) => OracleDrawable(
       .map(
         (s) => OracleOpSet(
           type: s.type.name,
-          ops: s.ops
-              .map((o) => OracleOp(op: o.op.name, data: o.data))
-              .toList(),
+          ops: s.ops.map((o) => OracleOp(op: o.op.name, data: o.data)).toList(),
           svgPathExact: '',
           svgPathRounded: '',
         ),
@@ -52,60 +50,54 @@ void main() {
   const generator = RoughGenerator();
 
   group('RoughGenerator line and linearPath', () {
-    test('golden: matches 24 sharp line/linearPath elements across 12 seeds', () {
-      final sceneJson =
-          jsonDecode(
-                File(
-                  'spikes/s04_rough_part1/seeds_12.excalidraw',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
-      final oracleFile = OracleScene.fromFile(
-        File('spikes/s04_rough_part1/oracle_out/seeds_12.oracle.json'),
-      );
+    test(
+      'golden: matches 24 sharp line/linearPath elements across 12 seeds',
+      () {
+        final sceneJson = jsonDecode(
+          File('spikes/s04_rough_part1/seeds_12.excalidraw').readAsStringSync(),
+        ) as Map<String, dynamic>;
+        final oracleFile = OracleScene.fromFile(
+          File('spikes/s04_rough_part1/oracle_out/seeds_12.oracle.json'),
+        );
 
-      final rawElements = <String, Map<String, dynamic>>{
-        for (final e in sceneJson['elements'] as List<dynamic>)
-          (e as Map<String, dynamic>)['id'] as String: e,
-      };
+        final rawElements = <String, Map<String, dynamic>>{
+          for (final e in sceneJson['elements'] as List<dynamic>)
+            (e as Map<String, dynamic>)['id'] as String: e,
+        };
 
-      var checked = 0;
-      for (final oracleElement in oracleFile.elements) {
-        final raw = rawElements[oracleElement.id]!;
-        if (raw['roundness'] != null) {
-          continue;
+        var checked = 0;
+        for (final oracleElement in oracleFile.elements) {
+          final raw = rawElements[oracleElement.id]!;
+          if (raw['roundness'] != null) {
+            continue;
+          }
+
+          final points = (raw['points'] as List<dynamic>)
+              .map((p) => Point2D.fromJson(p as List<Object?>))
+              .toList();
+
+          final drawable = generator.linearPath(
+            points,
+            _linearOptionsFromJson(raw),
+          );
+
+          expect(
+            [_toOracleDrawable(drawable)],
+            matchesOracleDrawables(oracleElement.drawables),
+            reason: 'Golden mismatch on ${oracleElement.id}',
+          );
+          checked++;
         }
 
-        final points = (raw['points'] as List<dynamic>)
-            .map(
-              (p) => Point2D.fromJson(p as List<Object?>),
-            )
-            .toList();
-
-        final drawable = generator.linearPath(
-          points,
-          _linearOptionsFromJson(raw),
-        );
-
-        expect(
-          [_toOracleDrawable(drawable)],
-          matchesOracleDrawables(oracleElement.drawables),
-          reason: 'Golden mismatch on ${oracleElement.id}',
-        );
-        checked++;
-      }
-
-      expect(checked, 24);
-    });
+        expect(checked, 24);
+      },
+    );
 
     test('golden: matches corpus 07_lines_multi_point sharp lines', () {
-      final sceneJson =
-          jsonDecode(
-                File(
-                  'test/fixtures/07_lines_multi_point.excalidraw',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
+      final sceneJson = jsonDecode(
+        File('test/fixtures/07_lines_multi_point.excalidraw')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
       final oracleFile = OracleScene.fromFile(
         File('test/fixtures/oracle/07_lines_multi_point.oracle.json'),
       );
@@ -123,9 +115,7 @@ void main() {
         }
 
         final points = (raw['points'] as List<dynamic>)
-            .map(
-              (p) => Point2D.fromJson(p as List<Object?>),
-            )
+            .map((p) => Point2D.fromJson(p as List<Object?>))
             .toList();
 
         final drawable = generator.linearPath(
@@ -152,10 +142,10 @@ void main() {
         80,
         RoughOptions(seed: 42),
       );
-      final pathDrawable = generator.linearPath(
-        const [Point2D(10, 20), Point2D(150, 80)],
-        RoughOptions(seed: 42),
-      );
+      final pathDrawable = generator.linearPath(const [
+        Point2D(10, 20),
+        Point2D(150, 80),
+      ], RoughOptions(seed: 42));
 
       expect(lineDrawable.shape, 'line');
       expect(pathDrawable.shape, 'linearPath');
@@ -182,10 +172,9 @@ void main() {
       final second = generator.line(0, 0, 100, 100, options);
 
       expect(options.randomizer, isNull);
-      expect(
-        [_toOracleDrawable(first)],
-        matchesOracleDrawables([_toOracleDrawable(second)]),
-      );
+      expect([
+        _toOracleDrawable(first),
+      ], matchesOracleDrawables([_toOracleDrawable(second)]));
     });
   });
 }

@@ -14,9 +14,8 @@ List<List<double>> _toRawOutline(List<Point2D> outline) => <List<double>>[
 void main() {
   group('Freehand perfect-freehand port (T1.20)', () {
     test('golden: matches 9 active elements in freedraw_suite oracle', () {
-      final raw = File(
-        'spikes/s06_freehand/freedraw_suite.excalidraw',
-      ).readAsStringSync();
+      final raw = File('spikes/s06_freehand/freedraw_suite.excalidraw')
+          .readAsStringSync();
       final scene = SceneRestore.restoreSceneFromJsonString(raw);
       final oracle = OracleScene.fromFile(
         File('spikes/s06_freehand/oracle_out/freedraw_suite.oracle.json'),
@@ -50,28 +49,22 @@ void main() {
     });
 
     test('golden: matches direct perfect-freehand@1.2.0 with last=true', () {
-      final rawJson =
-          jsonDecode(
-                File(
-                  'spikes/s06_freehand/freedraw_suite.excalidraw',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
-      final refJson =
-          jsonDecode(
-                File(
-                  'spikes/s06_freehand/direct_last_true_ref.json',
-                ).readAsStringSync(),
-              )
-              as Map<String, dynamic>;
+      final rawJson = jsonDecode(
+        File('spikes/s06_freehand/freedraw_suite.excalidraw')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
+      final refJson = jsonDecode(
+        File('spikes/s06_freehand/direct_last_true_ref.json')
+            .readAsStringSync(),
+      ) as Map<String, dynamic>;
 
       var checked = 0;
       for (final rawEl in rawJson['elements'] as List<dynamic>) {
         final map = rawEl as Map<String, dynamic>;
         final id = map['id'] as String;
-        final element =
-            ExcalidrawElement.fromJson(map.cast<String, Object?>())
-                as ExcalidrawFreedrawElement;
+        final element = ExcalidrawElement.fromJson(
+          map.cast<String, Object?>(),
+        ) as ExcalidrawFreedrawElement;
         final expectedOutline = (refJson[id] as List<dynamic>)
             .map(
               (p) => (p as List<dynamic>)

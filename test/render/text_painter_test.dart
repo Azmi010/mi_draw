@@ -53,4 +53,31 @@ void main() {
 
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('does not wrap or clip autoResize fallback font text', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: CustomPaint(
+          size: const Size(200, 100),
+          painter: ExcalidrawTextPainter(<ExcalidrawTextElement>[
+            ExcalidrawTextElement(
+              id: 'ok-label',
+              text: 'OK',
+              x: 40,
+              y: 30,
+              width: 27.6,
+              height: 25,
+              fontSize: 20,
+              textAlign: TextAlign.center,
+              verticalAlign: VerticalAlign.middle,
+            ),
+          ]),
+        ),
+      ),
+    );
+
+    expect(tester.takeException(), isNull);
+  });
 }

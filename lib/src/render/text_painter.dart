@@ -19,21 +19,34 @@ class ExcalidrawTextPainter extends CustomPainter {
     for (final element in elementsInZOrder(elements)) {
       if (element.isDeleted || element.text.isEmpty) continue;
 
-      final painter = TextPainter(
-        text: TextSpan(
-          text: element.text,
-          style: excalidrawFontStyle(element.fontFamily).copyWith(
-            color: _textColor(element.strokeColor, element.opacity),
-            fontSize: element.fontSize,
-            height: element.lineHeight,
-          ),
-        ),
-        textAlign: _textAlign(element.textAlign),
-        textDirection: TextDirection.ltr,
-      )..layout(maxWidth: element.width > 0 ? element.width : double.infinity);
+      final autoResize = element.autoResize;
+      final painter =
+          TextPainter(
+            text: TextSpan(
+              text: element.text,
+              style: excalidrawFontStyle(element.fontFamily).copyWith(
+                color: _textColor(element.strokeColor, element.opacity),
+                fontSize: element.fontSize,
+                height: element.lineHeight,
+              ),
+            ),
+            textAlign: _textAlign(element.textAlign),
+            textDirection: TextDirection.ltr,
+          )..layout(
+            maxWidth: !autoResize && element.width > 0
+                ? element.width
+                : double.infinity,
+          );
 
       final lines = painter.computeLineMetrics().length;
       final textHeight = lines * element.fontSize * element.lineHeight;
+      final horizontalOffset = autoResize && element.width > 0
+          ? switch (element.textAlign) {
+              model.TextAlign.left => 0.0,
+              model.TextAlign.center => (element.width - painter.width) / 2,
+              model.TextAlign.right => element.width - painter.width,
+            }
+          : 0.0;
       final verticalOffset = element.verticalAlign == model.VerticalAlign.middle
           ? (element.height - textHeight) / 2
           : element.verticalAlign == model.VerticalAlign.bottom
@@ -48,10 +61,10 @@ class ExcalidrawTextPainter extends CustomPainter {
         )
         ..rotate(element.angle)
         ..translate(-element.width / 2, -element.height / 2);
-      if (element.width > 0 && element.height > 0) {
+      if (!autoResize && element.width > 0 && element.height > 0) {
         canvas.clipRect(Rect.fromLTWH(0, 0, element.width, element.height));
       }
-      painter.paint(canvas, Offset(0, verticalOffset));
+      painter.paint(canvas, Offset(horizontalOffset, verticalOffset));
       canvas.restore();
       painter.dispose();
     }

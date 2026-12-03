@@ -214,7 +214,7 @@ class SceneViewport {
   /// side, centering [bounds] and clamping zoom to `[minZoom, maxZoom]`.
   ///
   /// Returns `this` unchanged if viewport [width] or [height] is `<= 0`.
-  /// If [bounds] has zero area, centers on [bounds.center] at zoom `1.0`
+  /// If [bounds] has zero area, centers on [Bounds.center] at zoom `1.0`
   /// (clamped to `[minZoom, maxZoom]`).
   SceneViewport fitToBounds(
     Bounds bounds, {

@@ -8,19 +8,79 @@ format (`.excalidraw` v2), written in pure Dart and rendered with
 > with the Excalidraw format. It is **not** affiliated with, endorsed by, or
 > sponsored by Excalidraw.
 
-> **Status:** Early development (M0/M1). Core models, renderer, and editor APIs
-> are being built incrementally according to [PRD.md](./PRD.md) and
-> [TASKS.md](./TASKS.md).
+> **Status:** **v0.1 (Core & Viewer)** — read/write `.excalidraw` v2 (with
+> legacy v1→v2 restoration), deterministic rough & freehand geometry,
+> interactive `MiDrawViewer` (pan, zoom, fit-to-content), `MiDrawController`,
+> and PNG/SVG export.
+
+## Quick Start
+
+```dart
+import 'package:flutter/material.dart';
+import 'package:mi_draw/mi_draw.dart';
+
+class ViewerPage extends StatefulWidget {
+  const ViewerPage({super.key, required this.excalidrawJson});
+
+  final String excalidrawJson;
+
+  @override
+  State<ViewerPage> createState() => _ViewerPageState();
+}
+
+class _ViewerPageState extends State<ViewerPage> {
+  late final MiDrawController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = MiDrawController()..loadFromJson(widget.excalidrawJson);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.fit_screen),
+            onPressed: _controller.fitToContent,
+          ),
+        ],
+      ),
+      body: MiDrawViewer(
+        scene: _controller.scene,
+        controller: _controller.viewportController,
+        shapeCache: _controller.shapeCache,
+        imageCache: _controller.imageCache,
+      ),
+    );
+  }
+}
+```
+
+You can also export scenes directly from `MiDrawController`:
+
+```dart
+final json = _controller.toJson();
+final svg = _controller.exportSvg();
+final pngBytes = await _controller.exportPng(scale: 2, background: true);
+```
 
 ## Architecture
 
 - `lib/src/core/`: Pure Dart models, JSON serialization/restoration, geometry,
-  seeded rough & freehand stroke generation, hit-testing, reconciliation, and
-  delta history (strictly isolated from `package:flutter` and `dart:ui`).
+  seeded rough & freehand stroke generation (strictly isolated from
+  `package:flutter` and `dart:ui`).
 - `lib/src/render/`: `CustomPainter` layers with lazy per-element `ShapeCache`,
-  viewport culling, and PNG/SVG export.
-- `lib/src/editor/`: Gesture arena, drawing/transform tools, text overlay
-  editor, toolbar, and property panels.
+  viewport culling, `MiDrawViewer`, `MiDrawController`, and PNG/SVG export.
+- `lib/src/editor/`: Reserved for editor tools in v0.2+.
 
 ## Requirements & Platform Support
 
@@ -31,18 +91,35 @@ format (`.excalidraw` v2), written in pure Dart and rendered with
   server headers (optional `COOP`/`COEP` enables multi-threaded SkWasm).
 - **Desktop (`macOS`, `Windows`, `Linux`):** Best-effort support.
 
-## Format & Font Notes
+## Format Compatibility & Known Limitations (v0.1)
 
-- **Reference schema:** `@excalidraw/excalidraw@0.18.1` (`version: 2`). Unknown
-  properties and unsupported element types (`embeddable`, `iframe`,
-  `magicframe`) are preserved opaquely on load/save round-trip.
-- **Bundled fonts:** `Nunito`, `Lilita One`, and `Comic Shanns Mono` (unmodified
-  upstream `.ttf` assets). `Excalifont` and `Virgil` (`.woff2`-only upstream)
-  and `Xiaolai SC` (21.2 MB CJK) are not bundled; stored element `width`/`height`
-  and `fontFamily` IDs are preserved on round-trip, with fallback rendering.
+- **Reference schema:** `@excalidraw/excalidraw@0.18.1` (`version: 2`,
+  `VERSIONS.excalidraw = 2`). Unknown properties and unsupported element types
+  (`embeddable`, `iframe`, `magicframe`, and future types) are preserved opaquely
+  on load/save round-trip and are intentionally not rendered.
+- **Bundled fonts:** `Nunito` (`fontFamily: 6`, weight `500`), `Lilita One`
+  (`fontFamily: 7`), and `Comic Shanns Mono` (`fontFamily: 8`) are bundled as
+  unmodified upstream `.ttf` assets.
+- **Unbundled fonts & text metrics:** `Excalifont` (`5`, Excalidraw's default
+  `.woff2`-only font), `Virgil` (`1`), `Helvetica` (`2`), `Cascadia` (`3`),
+  `Xiaolai SC` (`100`, 21.2 MB CJK), and system Emoji are **not** bundled. Text
+  using these fonts renders with fallback/system fonts while preserving the
+  original `fontFamily` and stored `width`/`height` on round-trip.
+  - Because browser and Skia font rasterizers differ, pixel-identical text
+    rendering is not a goal.
+  - Text with `autoResize: true` is laid out without forced mid-line wrapping or
+    tight box clipping so fallback fonts wider than `Excalifont` do not wrap or
+    clip unexpectedly.
+- **Deferred to later milestones:**
+  - Interactive editing, selection, and undo/redo (v0.2).
+  - Arrow-bound container text label positioning, elbow routing editing, groups,
+    frames clipping UI, and `.excalidrawlib` (v0.3).
+  - Linear element `getElementBounds` currently uses `points` directly rather
+    than Rough.js curve/arrowhead ops.
 
 ## License
 
-Licensed under the [MIT License](./LICENSE). See [NOTICE](./NOTICE) and
-[THIRD_PARTY_LICENSES](./THIRD_PARTY_LICENSES) for attributions of ported
-algorithms and bundled fonts.
+Licensed under the [MIT License](https://github.com/Azmi010/mi_draw/blob/main/LICENSE).
+See [NOTICE](https://github.com/Azmi010/mi_draw/blob/main/NOTICE) and
+[THIRD_PARTY_LICENSES](https://github.com/Azmi010/mi_draw/blob/main/THIRD_PARTY_LICENSES)
+for attributions of ported algorithms and bundled fonts.

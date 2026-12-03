@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_draw/mi_draw.dart';
 
@@ -18,201 +19,526 @@ class ViewerDemoPage extends StatefulWidget {
   State<ViewerDemoPage> createState() => _ViewerDemoPageState();
 }
 
-class _ViewerDemoPageState extends State<ViewerDemoPage> {
-  late final Scene _scene;
-  final MiDrawViewerController _controller = MiDrawViewerController();
+enum _ExportFormat { png, svg, json }
 
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
+class _ViewerDemoPageState extends State<ViewerDemoPage> {
+  late final MiDrawController _controller;
 
   @override
   void initState() {
     super.initState();
-    _scene = Scene(
-      appState: AppState(gridModeEnabled: true),
-      elements: <ExcalidrawElement>[
-        ExcalidrawRectangleElement(
-          id: 'rectangle',
-          x: 20,
-          y: 30,
-          width: 90,
-          height: 70,
-          seed: 10,
-          backgroundColor: '#f8d775',
-          index: 'a0',
-        ),
-        ExcalidrawEllipseElement(
-          id: 'ellipse',
-          x: 135,
-          y: 30,
-          width: 90,
-          height: 70,
-          seed: 20,
-          backgroundColor: '#b5e3d8',
-          index: 'a1',
-        ),
-        ExcalidrawDiamondElement(
-          id: 'diamond',
-          x: 250,
-          y: 30,
-          width: 90,
-          height: 70,
-          seed: 30,
-          backgroundColor: '#f2b9c4',
-          index: 'a2',
-        ),
-        ExcalidrawLineElement(
-          id: 'line',
-          x: 35,
-          y: 145,
-          points: const <Point2D>[Point2D(0, 0), Point2D(90, 0)],
-          seed: 40,
-          index: 'a3',
-        ),
-        ExcalidrawArrowElement(
-          id: 'arrow',
-          x: 190,
-          y: 145,
-          points: const <Point2D>[Point2D(0, 0), Point2D(90, 0)],
-          endArrowhead: Arrowhead.triangle,
-          seed: 50,
-          strokeColor: '#6b55c5',
-          index: 'a4',
-        ),
-        ExcalidrawTextElement(
-          id: 'text-demo',
-          text: 'Teks mi_draw\nbaris kedua',
-          x: 25,
-          y: 175,
-          width: 260,
-          height: 58,
-          fontSize: 20,
-          fontFamily: 6,
-          textAlign: TextAlign.center,
-          verticalAlign: VerticalAlign.middle,
-          lineHeight: 1.35,
-          angle: 0.08,
-          strokeColor: '#1e1e1e',
-          index: 'a5',
-        ),
-        ExcalidrawFreedrawElement(
-          id: 'freedraw',
-          x: 100,
-          y: 250,
-          points: const <Point2D>[
-            Point2D(0, 10),
-            Point2D(20, 0),
-            Point2D(40, 13),
-            Point2D(60, 5),
-          ],
-          strokeColor: '#ec6a73',
-          strokeWidth: 2,
-          seed: 60,
-          index: 'a6',
-        ),
-        ExcalidrawImageElement(
-          id: 'image-demo',
-          fileId: 'image-demo',
-          status: ImageStatus.saved,
-          x: 296,
-          y: 185,
-          width: 48,
-          height: 48,
-          crop: ImageCrop(
-            x: 2,
-            y: 2,
-            width: 28,
-            height: 28,
-            naturalWidth: 32,
-            naturalHeight: 32,
+    _controller = MiDrawController(initialScene: _buildShowcaseScene());
+    _controller.addListener(_onControllerChanged);
+    _controller.viewportController.addListener(_onControllerChanged);
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_onControllerChanged);
+    _controller.viewportController.removeListener(_onControllerChanged);
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _onControllerChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _showOpenDialog() async {
+    final textController = TextEditingController();
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Buka .excalidraw'),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Pilih contoh scene atau tempel JSON .excalidraw:',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(ctx).pop('sample:showcase'),
+                      child: const Text('Showcase'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () =>
+                          Navigator.of(ctx).pop('sample:flowchart'),
+                      child: const Text('Flowchart'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => Navigator.of(ctx).pop('sample:dark'),
+                      child: const Text('Dark + Grid'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: textController,
+                  maxLines: 6,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    hintText: '{"type": "excalidraw", "version": 2, ...}',
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton.icon(
+                    onPressed: () async {
+                      final data = await Clipboard.getData(
+                        Clipboard.kTextPlain,
+                      );
+                      if (data?.text != null) {
+                        textController.text = data!.text!;
+                      }
+                    },
+                    icon: const Icon(Icons.paste, size: 16),
+                    label: const Text('Tempel dari Clipboard'),
+                  ),
+                ),
+              ],
+            ),
           ),
-          index: 'a7',
         ),
-        ExcalidrawRectangleElement(
-          id: 'z-bottom',
-          x: 25,
-          y: 315,
-          width: 115,
-          height: 70,
-          roughness: 0,
-          backgroundColor: '#4dabf7',
-          strokeColor: '#4dabf7',
-          roundness: Roundness(type: 2, value: 0.25),
-          index: 'a8',
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () =>
+                Navigator.of(ctx).pop('json:${textController.text}'),
+            child: const Text('Muat JSON'),
+          ),
+        ],
+      ),
+    );
+    textController.dispose();
+
+    if (!mounted || action == null) return;
+    if (action == 'sample:showcase') {
+      _controller.loadScene(_buildShowcaseScene());
+    } else if (action == 'sample:flowchart') {
+      _controller.loadScene(_buildFlowchartSample());
+      _controller.fitToContent();
+    } else if (action == 'sample:dark') {
+      _controller.loadScene(_buildDarkThemeSample());
+      _controller.fitToContent();
+    } else if (action.startsWith('json:')) {
+      final raw = action.substring(5).trim();
+      if (raw.isEmpty) return;
+      try {
+        _controller.loadFromJson(raw);
+        _controller.fitToContent();
+      } on Object catch (e) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('JSON tidak valid: $e')));
+      }
+    }
+  }
+
+  Future<void> _handleExport(_ExportFormat format) async {
+    switch (format) {
+      case _ExportFormat.png:
+        final bytes = await _controller.exportPng(scale: 2, background: true);
+        if (!mounted) return;
+        await showDialog<void>(
+          context: context,
+          builder: (ctx) => AlertDialog(
+            title: Text('Export PNG (${bytes.length} bytes)'),
+            content: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420, maxHeight: 360),
+              child: Image.memory(bytes, fit: BoxFit.contain),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: const Text('Tutup'),
+              ),
+            ],
+          ),
+        );
+      case _ExportFormat.svg:
+        final svg = _controller.exportSvg();
+        if (!mounted) return;
+        await _showTextExportDialog(
+          title: 'Export SVG (${svg.length} chars)',
+          content: svg,
+        );
+      case _ExportFormat.json:
+        final jsonStr = _controller.toJson();
+        if (!mounted) return;
+        await _showTextExportDialog(
+          title: 'Export .excalidraw (${jsonStr.length} chars)',
+          content: jsonStr,
+        );
+    }
+  }
+
+  Future<void> _showTextExportDialog({
+    required String title,
+    required String content,
+  }) async {
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(title),
+        content: SizedBox(
+          width: 440,
+          height: 280,
+          child: SingleChildScrollView(
+            child: SelectableText(
+              content,
+              style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+            ),
+          ),
         ),
-        ExcalidrawEllipseElement(
-          id: 'z-top',
-          x: 70,
-          y: 320,
-          width: 80,
-          height: 55,
-          angle: 0.4,
-          opacity: 60,
-          roughness: 0,
-          backgroundColor: '#ff6b6b',
-          strokeColor: '#ff6b6b',
-          index: 'a9',
-        ),
-      ],
-      files: BinaryFiles(<String, BinaryFileData>{
-        'image-demo': BinaryFileData(
-          id: 'image-demo',
-          mimeType: 'image/svg+xml',
-          dataURL: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTQiIGZpbGw9IiM0ZGFiZjciLz48L3N2Zz4=',
-        ),
-      }),
+        actions: [
+          TextButton.icon(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: content));
+              if (ctx.mounted) {
+                ScaffoldMessenger.of(ctx).showSnackBar(
+                  const SnackBar(content: Text('Disalin ke clipboard')),
+                );
+              }
+            },
+            icon: const Icon(Icons.copy, size: 16),
+            label: const Text('Salin'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
     );
   }
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('mi_draw viewer'),
-      actions: [
-        IconButton(
-          tooltip: 'Fit to content',
-          icon: const Icon(Icons.fit_screen),
-          onPressed: () => _controller.fitToContent(_scene),
-        ),
-        IconButton(
-          tooltip: 'Reset viewport',
-          icon: const Icon(Icons.center_focus_strong),
-          onPressed: _controller.reset,
-        ),
-      ],
-    ),
-    body: Stack(
-      children: [
-        Positioned.fill(
-          child: MiDrawViewer(
-            scene: _scene,
-            controller: _controller,
-            onViewportChanged: (_) => setState(() {}),
+  Widget build(BuildContext context) {
+    final activeCount = _controller.scene.elements
+        .where((e) => !e.isDeleted)
+        .length;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('mi_draw viewer'),
+        actions: [
+          IconButton(
+            tooltip: 'Buka .excalidraw',
+            icon: const Icon(Icons.folder_open),
+            onPressed: _showOpenDialog,
           ),
-        ),
-        Positioned(
-          left: 12,
-          bottom: 12,
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: Colors.black.withValues(alpha: 0.7),
-              borderRadius: BorderRadius.circular(8),
+          IconButton(
+            tooltip: 'Fit to content',
+            icon: const Icon(Icons.fit_screen),
+            onPressed: _controller.fitToContent,
+          ),
+          IconButton(
+            tooltip: 'Reset viewport',
+            icon: const Icon(Icons.center_focus_strong),
+            onPressed: _controller.resetViewport,
+          ),
+          PopupMenuButton<_ExportFormat>(
+            tooltip: 'Export',
+            icon: const Icon(Icons.ios_share),
+            onSelected: _handleExport,
+            itemBuilder: (_) => const [
+              PopupMenuItem(
+                value: _ExportFormat.png,
+                child: Text('Export PNG (2x)'),
+              ),
+              PopupMenuItem(
+                value: _ExportFormat.svg,
+                child: Text('Export SVG'),
+              ),
+              PopupMenuItem(
+                value: _ExportFormat.json,
+                child: Text('Export .excalidraw JSON'),
+              ),
+            ],
+          ),
+        ],
+      ),
+      body: Stack(
+        children: [
+          Positioned.fill(
+            child: MiDrawViewer(
+              scene: _controller.scene,
+              controller: _controller.viewportController,
+              shapeCache: _controller.shapeCache,
+              imageCache: _controller.imageCache,
+              onViewportChanged: (_) => setState(() {}),
             ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              child: Text(
-                'zoom: ${(_controller.viewport.zoom * 100).round()}%  '
-                'scroll: (${_controller.viewport.scrollX.toStringAsFixed(0)}, '
-                '${_controller.viewport.scrollY.toStringAsFixed(0)})',
-                style: const TextStyle(color: Colors.white, fontSize: 12),
+          ),
+          Positioned(
+            left: 12,
+            bottom: 12,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.7),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 6,
+                ),
+                child: Text(
+                  'zoom: ${(_controller.viewport.zoom * 100).round()}%  '
+                  'scroll: (${_controller.viewport.scrollX.toStringAsFixed(0)}, '
+                  '${_controller.viewport.scrollY.toStringAsFixed(0)})  '
+                  'elements: $activeCount',
+                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                ),
               ),
             ),
           ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }
+
+Scene _buildShowcaseScene() => Scene(
+  appState: AppState(gridModeEnabled: true),
+  elements: <ExcalidrawElement>[
+    ExcalidrawRectangleElement(
+      id: 'rectangle',
+      x: 20,
+      y: 30,
+      width: 90,
+      height: 70,
+      seed: 10,
+      backgroundColor: '#f8d775',
+      index: 'a0',
+    ),
+    ExcalidrawEllipseElement(
+      id: 'ellipse',
+      x: 135,
+      y: 30,
+      width: 90,
+      height: 70,
+      seed: 20,
+      backgroundColor: '#b5e3d8',
+      index: 'a1',
+    ),
+    ExcalidrawDiamondElement(
+      id: 'diamond',
+      x: 250,
+      y: 30,
+      width: 90,
+      height: 70,
+      seed: 30,
+      backgroundColor: '#f2b9c4',
+      index: 'a2',
+    ),
+    ExcalidrawLineElement(
+      id: 'line',
+      x: 35,
+      y: 145,
+      points: const <Point2D>[Point2D(0, 0), Point2D(90, 0)],
+      seed: 40,
+      index: 'a3',
+    ),
+    ExcalidrawArrowElement(
+      id: 'arrow',
+      x: 190,
+      y: 145,
+      points: const <Point2D>[Point2D(0, 0), Point2D(90, 0)],
+      endArrowhead: Arrowhead.triangle,
+      seed: 50,
+      strokeColor: '#6b55c5',
+      index: 'a4',
+    ),
+    ExcalidrawTextElement(
+      id: 'text-demo',
+      text: 'Teks mi_draw\nbaris kedua',
+      x: 25,
+      y: 175,
+      width: 260,
+      height: 58,
+      fontSize: 20,
+      fontFamily: 6,
+      textAlign: TextAlign.center,
+      verticalAlign: VerticalAlign.middle,
+      lineHeight: 1.35,
+      angle: 0.08,
+      strokeColor: '#1e1e1e',
+      index: 'a5',
+    ),
+    ExcalidrawFreedrawElement(
+      id: 'freedraw',
+      x: 100,
+      y: 250,
+      points: const <Point2D>[
+        Point2D(0, 10),
+        Point2D(20, 0),
+        Point2D(40, 13),
+        Point2D(60, 5),
+      ],
+      strokeColor: '#ec6a73',
+      strokeWidth: 2,
+      seed: 60,
+      index: 'a6',
+    ),
+    ExcalidrawImageElement(
+      id: 'image-demo',
+      fileId: 'image-demo',
+      status: ImageStatus.saved,
+      x: 296,
+      y: 185,
+      width: 48,
+      height: 48,
+      crop: ImageCrop(
+        x: 2,
+        y: 2,
+        width: 28,
+        height: 28,
+        naturalWidth: 32,
+        naturalHeight: 32,
+      ),
+      index: 'a7',
+    ),
+    ExcalidrawRectangleElement(
+      id: 'z-bottom',
+      x: 25,
+      y: 315,
+      width: 115,
+      height: 70,
+      roughness: 0,
+      backgroundColor: '#4dabf7',
+      strokeColor: '#4dabf7',
+      roundness: Roundness(type: 2, value: 0.25),
+      index: 'a8',
+    ),
+    ExcalidrawEllipseElement(
+      id: 'z-top',
+      x: 70,
+      y: 320,
+      width: 80,
+      height: 55,
+      angle: 0.4,
+      opacity: 60,
+      roughness: 0,
+      backgroundColor: '#ff6b6b',
+      strokeColor: '#ff6b6b',
+      index: 'a9',
+    ),
+  ],
+  files: BinaryFiles(<String, BinaryFileData>{
+    'image-demo': BinaryFileData(
+      id: 'image-demo',
+      mimeType: 'image/svg+xml',
+      dataURL: 'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMiIgaGVpZ2h0PSIzMiI+PGNpcmNsZSBjeD0iMTYiIGN5PSIxNiIgcj0iMTQiIGZpbGw9IiM0ZGFiZjciLz48L3N2Zz4=',
+    ),
+  }),
+);
+
+Scene _buildFlowchartSample() => Scene(
+  elements: <ExcalidrawElement>[
+    ExcalidrawRectangleElement(
+      id: 'fc-start',
+      x: 40,
+      y: 40,
+      width: 140,
+      height: 60,
+      backgroundColor: '#b2f2bb',
+      fillStyle: FillStyle.hachure,
+      roundness: Roundness(type: 3),
+      seed: 101,
+      index: 'a0',
+    ),
+    ExcalidrawTextElement(
+      id: 'fc-start-lbl',
+      text: 'Mulai',
+      x: 75,
+      y: 57,
+      width: 70,
+      height: 26,
+      fontSize: 20,
+      fontFamily: 6,
+      textAlign: TextAlign.center,
+      index: 'a1',
+    ),
+    ExcalidrawArrowElement(
+      id: 'fc-arr-1',
+      x: 180,
+      y: 70,
+      points: const <Point2D>[Point2D(0, 0), Point2D(70, 0)],
+      endArrowhead: Arrowhead.arrow,
+      seed: 102,
+      index: 'a2',
+    ),
+    ExcalidrawDiamondElement(
+      id: 'fc-cond',
+      x: 250,
+      y: 25,
+      width: 120,
+      height: 90,
+      backgroundColor: '#ffec99',
+      fillStyle: FillStyle.crossHatch,
+      seed: 103,
+      index: 'a3',
+    ),
+    ExcalidrawTextElement(
+      id: 'fc-cond-lbl',
+      text: 'Valid?',
+      x: 280,
+      y: 57,
+      width: 60,
+      height: 26,
+      fontSize: 18,
+      fontFamily: 6,
+      textAlign: TextAlign.center,
+      index: 'a4',
+    ),
+  ],
+);
+
+Scene _buildDarkThemeSample() => Scene(
+  appState: AppState(
+    theme: ExcalidrawTheme.dark,
+    viewBackgroundColor: '#121212',
+    gridModeEnabled: true,
+    gridSize: 24,
+  ),
+  elements: <ExcalidrawElement>[
+    ExcalidrawRectangleElement(
+      id: 'dk-box',
+      x: 40,
+      y: 40,
+      width: 180,
+      height: 100,
+      strokeColor: '#e9ecef',
+      backgroundColor: '#364fc7',
+      fillStyle: FillStyle.zigzag,
+      seed: 201,
+      index: 'a0',
+    ),
+    ExcalidrawTextElement(
+      id: 'dk-txt',
+      text: 'Dark Mode + Grid',
+      x: 55,
+      y: 77,
+      width: 150,
+      height: 26,
+      fontSize: 18,
+      fontFamily: 7,
+      strokeColor: '#ffffff',
+      textAlign: TextAlign.center,
+      index: 'a1',
+    ),
+  ],
+);

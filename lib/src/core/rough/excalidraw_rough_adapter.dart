@@ -45,7 +45,7 @@ List<double> getStrokeLineDash(StrokeStyle style, double strokeWidth) {
   }
 }
 
-/// Adjusts [element.roughness] for small shapes, matching Excalidraw
+/// Adjusts [ExcalidrawElement.roughness] for small shapes, matching Excalidraw
 /// `v0.18.1` `adjustRoughness`.
 double adjustRoughness(ExcalidrawElement element) {
   final roughness = element.roughness;

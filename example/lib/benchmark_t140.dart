@@ -1,0 +1,257 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:flutter/scheduler.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:mi_draw/mi_draw.dart';
+
+void main() => runApp(const T140BenchmarkApp());
+
+class T140BenchmarkApp extends StatelessWidget {
+  const T140BenchmarkApp({super.key});
+
+  @override
+  Widget build(BuildContext context) => const MaterialApp(
+    home: Scaffold(body: SafeArea(child: T140ViewerBenchmark())),
+  );
+}
+
+class T140ViewerBenchmark extends StatefulWidget {
+  const T140ViewerBenchmark({super.key});
+
+  @override
+  State<T140ViewerBenchmark> createState() => _T140ViewerBenchmarkState();
+}
+
+class _T140ViewerBenchmarkState extends State<T140ViewerBenchmark> {
+  static const int _warmupFrames = 8;
+  static const int _measureFrames = 90;
+
+  late final Scene _scene = Scene(elements: List.generate(500, _makeElement));
+  final MiDrawViewerController _controller = MiDrawViewerController();
+  final ShapeCache _cache = ShapeCache(maxEntries: 2000);
+
+  final List<double> _buildMs = <double>[];
+  final List<double> _rasterMs = <double>[];
+  final List<double> _totalMs = <double>[];
+
+  Timer? _frameTimer;
+  int _seenFrames = 0;
+  int _step = 0;
+  bool _running = false;
+  String _status = 'Initializing 500-element MiDrawViewer benchmark...';
+  Map<String, dynamic>? _report;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _startBenchmark());
+  }
+
+  @override
+  void dispose() {
+    _stopTimers();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  void _stopTimers() {
+    _frameTimer?.cancel();
+    _frameTimer = null;
+    SchedulerBinding.instance.removeTimingsCallback(_onTimings);
+  }
+
+  void _startBenchmark() {
+    if (_running) return;
+    _stopTimers();
+    _cache.clear();
+    _controller.reset();
+    _buildMs.clear();
+    _rasterMs.clear();
+    _totalMs.clear();
+    _seenFrames = 0;
+    _step = 0;
+    _running = true;
+    _report = null;
+    setState(() {
+      _status =
+          'Running 500-element MiDrawViewer pan/zoom ($_warmupFrames warmup + $_measureFrames frames)...';
+    });
+
+    SchedulerBinding.instance.addTimingsCallback(_onTimings);
+    _frameTimer = Timer.periodic(const Duration(milliseconds: 16), (_) {
+      if (!mounted || !_running) return;
+      _step++;
+      final t = _step * 0.08;
+      final zoom = 0.85 + 0.30 * math.sin(t * 0.7);
+      final scrollX = -(_step * 18.0) % 1800.0;
+      final scrollY = -(_step * 11.0) % 1200.0;
+      _controller.setViewport(
+        _controller.viewport.copyWith(
+          scrollX: scrollX,
+          scrollY: scrollY,
+          zoom: zoom,
+        ),
+      );
+      if (_totalMs.length >= _measureFrames) {
+        _finishBenchmark();
+      }
+    });
+  }
+
+  void _onTimings(List<FrameTiming> timings) {
+    if (!_running) return;
+    for (final timing in timings) {
+      _seenFrames++;
+      if (_seenFrames <= _warmupFrames) continue;
+      if (_totalMs.length >= _measureFrames) break;
+      _buildMs.add(timing.buildDuration.inMicroseconds / 1000.0);
+      _rasterMs.add(timing.rasterDuration.inMicroseconds / 1000.0);
+      _totalMs.add(timing.totalSpan.inMicroseconds / 1000.0);
+    }
+  }
+
+  void _finishBenchmark() {
+    if (!_running) return;
+    _stopTimers();
+    _running = false;
+    final report = <String, dynamic>{
+      'benchmark': 'T1.40_MiDrawViewer_500_elements',
+      'elements': _scene.elements.length,
+      'cacheCapacity': 2000,
+      'warmupFrames': _warmupFrames,
+      'build': _summarize(_buildMs),
+      'raster': _summarize(_rasterMs),
+      'total': _summarize(_totalMs),
+    };
+    debugPrint('MI_DRAW_T140_BENCHMARK ${jsonEncode(report)}');
+    if (mounted) {
+      setState(() {
+        _report = report;
+        _status = 'Complete (500 elements, ${_totalMs.length} measured frames)';
+      });
+    }
+  }
+
+  Map<String, dynamic> _summarize(List<double> values) {
+    if (values.isEmpty) return <String, dynamic>{'samples': 0};
+    final sorted = List<double>.of(values)..sort();
+    final sum = sorted.reduce((a, b) => a + b);
+    final over = sorted.where((v) => v > 16.67).length;
+    return <String, dynamic>{
+      'samples': sorted.length,
+      'minMs': _round3(sorted.first),
+      'meanMs': _round3(sum / sorted.length),
+      'p50Ms': _round3(_percentile(sorted, 0.50)),
+      'p95Ms': _round3(_percentile(sorted, 0.95)),
+      'maxMs': _round3(sorted.last),
+      'over16_67ms': over,
+      'overBudgetPercent': _round3(over * 100.0 / sorted.length),
+    };
+  }
+
+  double _percentile(List<double> sorted, double q) {
+    final idx = ((sorted.length - 1) * q).round();
+    return sorted[idx];
+  }
+
+  double _round3(double value) => (value * 1000).roundToDouble() / 1000;
+
+  ExcalidrawElement _makeElement(int i) {
+    final col = i % 25;
+    final row = i ~/ 25;
+    final x = col * 120.0;
+    final y = row * 90.0;
+    final seed = 1000 + i * 7919;
+    final common = <String, Object?>{
+      'id': 't140_$i',
+      'x': x,
+      'y': y,
+      'width': 84.0,
+      'height': 56.0,
+      'seed': seed,
+      'strokeColor': '#1e1e1e',
+      'backgroundColor': i.isEven ? '#a5d8ff' : 'transparent',
+      'fillStyle': i % 3 == 0 ? 'hachure' : 'solid',
+      'roughness': 1.0,
+      'index': 'a${i.toRadixString(36).padLeft(3, '0')}',
+    };
+    return switch (i % 5) {
+      0 => ExcalidrawRectangleElement.fromJson(common),
+      1 => ExcalidrawEllipseElement.fromJson(common),
+      2 => ExcalidrawDiamondElement.fromJson(common),
+      3 => ExcalidrawArrowElement.fromJson(<String, Object?>{
+        ...common,
+        'points': const <List<double>>[
+          <double>[0, 0],
+          <double>[84, 56],
+        ],
+        'endArrowhead': 'triangle',
+      }),
+      _ => ExcalidrawLineElement.fromJson(<String, Object?>{
+        ...common,
+        'points': const <List<double>>[
+          <double>[0, 0],
+          <double>[84, 28],
+          <double>[42, 56],
+        ],
+      }),
+    };
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: <Widget>[
+        MiDrawViewer(
+          scene: _scene,
+          controller: _controller,
+          shapeCache: _cache,
+        ),
+        Positioned(
+          top: 12,
+          left: 12,
+          right: 12,
+          child: Card(
+            color: Colors.white.withValues(alpha: 0.92),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          _status,
+                          style: const TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                      ),
+                      if (!_running)
+                        TextButton(
+                          onPressed: _startBenchmark,
+                          child: const Text('Run Again'),
+                        ),
+                    ],
+                  ),
+                  if (_report != null) ...<Widget>[
+                    const SizedBox(height: 6),
+                    SelectableText(
+                      const JsonEncoder.withIndent('  ').convert(_report),
+                      style: const TextStyle(
+                        fontFamily: 'monospace',
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

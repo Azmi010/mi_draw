@@ -62,7 +62,7 @@ class MiDrawController extends ChangeNotifier {
   /// Replaces the current [scene] and notifies listeners.
   ///
   /// When [syncViewport] is `true` (the default), updates [viewportController]
-  /// scroll and zoom from [scene.appState] while preserving viewport dimensions.
+  /// scroll and zoom from [Scene.appState] while preserving viewport dimensions.
   void loadScene(Scene scene, {bool syncViewport = true}) {
     _scene = scene;
     if (syncViewport) {

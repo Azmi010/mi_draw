@@ -64,6 +64,24 @@ class DecodedImageCache {
     return entry.image;
   }
 
+  /// Ensures [file] has finished decoding and is cached for synchronous paint.
+  Future<void> predecode(BinaryFileData file) {
+    final key = '${file.mimeType}\u0000${file.dataURL}';
+    final existing = _entries[key];
+    if (existing != null && existing.complete) {
+      return Future<void>.value();
+    }
+    final completer = Completer<void>();
+    imageFor(file, () {
+      if (!completer.isCompleted) completer.complete();
+    });
+    final entry = _entries[key];
+    if (entry != null && entry.complete && !completer.isCompleted) {
+      completer.complete();
+    }
+    return completer.future;
+  }
+
   Future<ui.Image?> _decode(BinaryFileData file) async {
     try {
       final data = Uri.parse(file.dataURL).data;

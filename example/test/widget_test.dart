@@ -1,19 +1,19 @@
 import 'package:example/main.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart';
 import 'package:mi_draw/render.dart';
 
 void main() {
-  testWidgets('renders rectangle, ellipse, and diamond', (tester) async {
+  testWidgets('renders MiDrawViewer and supports pan gesture', (tester) async {
     await tester.pumpWidget(const MyApp());
 
-    expect(find.text('mi_draw shape rendering'), findsOneWidget);
-    expect(
-      find.byWidgetPredicate(
-        (widget) => widget is CustomPaint && widget.painter is ShapePainter,
-      ),
-      findsOneWidget,
-    );
+    expect(find.text('mi_draw viewer'), findsOneWidget);
+    expect(find.byType(MiDrawViewer), findsOneWidget);
+    expect(find.textContaining('zoom: 100%'), findsOneWidget);
+
+    await tester.drag(find.byType(MiDrawViewer), const Offset(50, 30));
+    await tester.pump();
+
+    expect(find.textContaining('scroll: (50, 30)'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/geometry/bounds.dart';
 import '../core/geometry/element_bounds.dart';
+import '../core/geometry/viewport.dart';
 import '../core/model/app_state.dart';
 import '../core/model/excalidraw_element.dart';
 import '../core/model/linear_elements.dart';
@@ -23,18 +24,31 @@ class ScenePainter extends CustomPainter {
     Scene scene, {
     DecodedImageCache? cache,
     ShapeCache? shapeCache,
+    SceneViewport? viewport,
+    bool paintBackground = true,
+    bool paintGrid = true,
   }) {
     final repaint = _SceneRepaintNotifier();
     return ScenePainter._(
       scene,
       cache ?? DecodedImageCache.shared,
       shapeCache ?? ShapeCache.shared,
+      viewport,
+      paintBackground,
+      paintGrid,
       repaint,
     );
   }
 
-  ScenePainter._(this.scene, this.cache, this.shapeCache, this._repaint)
-    : super(repaint: _repaint);
+  ScenePainter._(
+    this.scene,
+    this.cache,
+    this.shapeCache,
+    this.viewport,
+    this.paintBackground,
+    this.paintGrid,
+    this._repaint,
+  ) : super(repaint: _repaint);
 
   /// Scene to paint.
   final Scene scene;
@@ -45,28 +59,46 @@ class ScenePainter extends CustomPainter {
   /// Cache for generated element paths.
   final ShapeCache shapeCache;
 
+  /// Optional viewport override; defaults to [Scene.appState] scroll/zoom.
+  final SceneViewport? viewport;
+
+  /// Whether to fill the canvas background color before painting elements.
+  final bool paintBackground;
+
+  /// Whether to paint the background grid when `gridModeEnabled` is true.
+  final bool paintGrid;
+
   final _SceneRepaintNotifier _repaint;
 
   @override
   void paint(Canvas canvas, Size size) {
     final appState = scene.appState;
+    final activeViewport = (viewport ?? SceneViewport.fromAppState(appState))
+        .copyWith(width: size.width, height: size.height);
     final isDark = appState.theme == ExcalidrawTheme.dark;
     final backgroundColor =
         _parseColor(appState.viewBackgroundColor) ??
         (isDark ? const Color(0xff121212) : Colors.white);
-    canvas.drawColor(
-      isDark && appState.viewBackgroundColor.toLowerCase() == '#ffffff'
-          ? const Color(0xff121212)
-          : backgroundColor,
-      BlendMode.src,
-    );
-    if (appState.gridModeEnabled && appState.gridSize > 0) {
-      _paintGrid(canvas, size, isDark);
+    if (paintBackground) {
+      canvas.drawColor(
+        isDark && appState.viewBackgroundColor.toLowerCase() == '#ffffff'
+            ? const Color(0xff121212)
+            : backgroundColor,
+        BlendMode.src,
+      );
+    }
+    canvas
+      ..save()
+      ..scale(activeViewport.zoom)
+      ..translate(activeViewport.scrollX, activeViewport.scrollY);
+
+    final visibleBounds = activeViewport.visibleSceneBounds;
+    if (paintGrid && appState.gridModeEnabled && appState.gridSize > 0) {
+      _paintGrid(canvas, visibleBounds, activeViewport.zoom, isDark);
     }
 
-    final viewport = Bounds(0, 0, size.width, size.height);
     for (final element in elementsInZOrder(scene.elements)) {
-      if (element.isDeleted || !_isVisible(element, viewport)) continue;
+      if (element.isDeleted || !_isVisible(element, visibleBounds)) continue;
       switch (element) {
         case ExcalidrawRectangleElement() ||
             ExcalidrawEllipseElement() ||
@@ -97,32 +129,46 @@ class ScenePainter extends CustomPainter {
           break;
       }
     }
+
+    canvas.restore();
   }
 
-  void _paintGrid(Canvas canvas, Size size, bool isDark) {
+  void _paintGrid(
+    Canvas canvas,
+    Bounds visibleBounds,
+    double zoom,
+    bool isDark,
+  ) {
     final appState = scene.appState;
     final steps = appState.gridStep > 0 ? appState.gridStep : 1;
     final spacing = (appState.gridSize / steps).clamp(4.0, double.infinity);
     final majorEvery = (appState.gridSize / spacing).round().clamp(1, steps);
+    final strokeWidth = 1.0 / zoom;
     final minorPaint = Paint()
       ..color = (isDark ? Colors.white : Colors.black).withValues(alpha: 0.08)
-      ..strokeWidth = 1;
+      ..strokeWidth = strokeWidth;
     final majorPaint = Paint()
       ..color = (isDark ? Colors.white : Colors.black).withValues(alpha: 0.16)
-      ..strokeWidth = 1;
-    var i = 0;
-    for (var x = 0.0; x <= size.width; i++, x += spacing) {
+      ..strokeWidth = strokeWidth;
+
+    final startCol = (visibleBounds.minX / spacing).floor();
+    final endCol = (visibleBounds.maxX / spacing).ceil();
+    for (var i = startCol; i <= endCol; i++) {
+      final x = i * spacing;
       canvas.drawLine(
-        Offset(x, 0),
-        Offset(x, size.height),
+        Offset(x, visibleBounds.minY),
+        Offset(x, visibleBounds.maxY),
         i % majorEvery == 0 ? majorPaint : minorPaint,
       );
     }
-    i = 0;
-    for (var y = 0.0; y <= size.height; i++, y += spacing) {
+
+    final startRow = (visibleBounds.minY / spacing).floor();
+    final endRow = (visibleBounds.maxY / spacing).ceil();
+    for (var i = startRow; i <= endRow; i++) {
+      final y = i * spacing;
       canvas.drawLine(
-        Offset(0, y),
-        Offset(size.width, y),
+        Offset(visibleBounds.minX, y),
+        Offset(visibleBounds.maxX, y),
         i % majorEvery == 0 ? majorPaint : minorPaint,
       );
     }
@@ -138,7 +184,10 @@ class ScenePainter extends CustomPainter {
   bool shouldRepaint(ScenePainter oldDelegate) =>
       !identical(scene, oldDelegate.scene) ||
       !identical(cache, oldDelegate.cache) ||
-      !identical(shapeCache, oldDelegate.shapeCache);
+      !identical(shapeCache, oldDelegate.shapeCache) ||
+      viewport != oldDelegate.viewport ||
+      paintBackground != oldDelegate.paintBackground ||
+      paintGrid != oldDelegate.paintGrid;
 }
 
 Color? _parseColor(String value) {

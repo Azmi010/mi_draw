@@ -4,11 +4,14 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/geometry/bounds.dart';
 import '../core/geometry/viewport.dart';
+import '../core/hit_test/hit_test.dart';
 import '../core/model/app_state.dart';
 import '../core/model/editor_state.dart';
 import '../core/model/element_mutation.dart';
 import '../core/model/excalidraw_element.dart';
+import '../core/model/point_2d.dart';
 import '../core/model/scene.dart';
 import '../core/serialization/scene_restore.dart';
 import 'image_painter.dart';
@@ -373,6 +376,70 @@ class MiDrawController extends ChangeNotifier {
     _updateEditorState(
       _editorState.copyWith(selectedElementIds: const <String>{}),
     );
+  }
+
+  /// Returns the topmost active element hit at [scenePoint] using the current
+  /// viewport zoom, or `null` if no element is hit.
+  ExcalidrawElement? hitTestAtPoint(
+    Point2D scenePoint, {
+    double threshold = defaultHitTestThreshold,
+  }) => hitTestElements(
+    _scene.activeElements,
+    scenePoint,
+    threshold: threshold,
+    zoom: viewport.zoom,
+  );
+
+  /// Hit-tests [scenePoint] and updates selection accordingly.
+  ///
+  /// - When [toggle] is `true` (e.g. Shift+click), toggles selection of the
+  ///   hit element without clearing selection if [scenePoint] hits empty space.
+  /// - When [addToSelection] is `true`, adds the hit element to the current
+  ///   selection without clearing on empty space.
+  /// - Otherwise, selects the hit element exclusively, or clears selection when
+  ///   [scenePoint] hits empty space.
+  ///
+  /// Returns the hit [ExcalidrawElement], or `null` if empty space was hit.
+  ExcalidrawElement? selectAtPoint(
+    Point2D scenePoint, {
+    bool addToSelection = false,
+    bool toggle = false,
+    double threshold = defaultHitTestThreshold,
+  }) {
+    final hit = hitTestAtPoint(scenePoint, threshold: threshold);
+    if (hit == null) {
+      if (!toggle && !addToSelection) {
+        clearSelection();
+      }
+      return null;
+    }
+    if (toggle) {
+      toggleElementSelection(hit.id);
+    } else {
+      selectElement(hit.id, addToSelection: addToSelection);
+    }
+    return hit;
+  }
+
+  /// Selects all active elements intersecting (or contained within) [bounds].
+  ///
+  /// When [addToSelection] is `true`, merges with the current selection.
+  /// Returns the list of elements matched by [bounds].
+  List<ExcalidrawElement> selectInBounds(
+    Bounds bounds, {
+    bool addToSelection = false,
+    MarqueeSelectionMode mode = MarqueeSelectionMode.overlap,
+  }) {
+    final matches = getElementsInBounds(
+      _scene.activeElements,
+      bounds,
+      mode: mode,
+    );
+    selectElements(
+      matches.map((element) => element.id),
+      addToSelection: addToSelection,
+    );
+    return matches;
   }
 
   /// Sets or clears the element ID currently being edited inline.

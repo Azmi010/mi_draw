@@ -4,7 +4,10 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/geometry/bounds.dart';
+import '../core/geometry/element_bounds.dart';
 import '../core/geometry/viewport.dart';
+import '../core/hit_test/hit_test.dart';
 import '../core/model/editor_state.dart';
 import '../core/model/excalidraw_element.dart';
 import '../core/model/freedraw_drawing.dart';
@@ -88,6 +91,16 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   ExcalidrawElement? _previewElement;
   CanvasInteractionPhase _phase = CanvasInteractionPhase.idle;
   int? _lastMultiPointCount;
+  Point2D? _selectionPointerStart;
+  bool _selectionDidDrag = false;
+  String? _pendingNarrowSelectionId;
+  bool _isMarqueeCandidate = false;
+  Bounds? _marqueeBounds;
+  Set<String> _marqueeBaseSelection = const <String>{};
+  TransformHandleType? _activeHandle;
+
+  /// Currently grabbed transform handle, if any.
+  TransformHandleType? get activeTransformHandle => _activeHandle;
 
   /// Whether a multi-point line/arrow drawing session is currently active.
   bool get isMultiPointDrawing =>
@@ -249,6 +262,70 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       setState(() {
         _previewElement = draft;
       });
+    } else if (tool == MiDrawTool.selection) {
+      _handleSelectionStart(scenePt, sample.kind);
+    }
+  }
+
+  void _handleSelectionStart(Point2D scenePt, PointerDeviceKind kind) {
+    _selectionPointerStart = scenePt;
+    _selectionDidDrag = false;
+    _pendingNarrowSelectionId = null;
+    _isMarqueeCandidate = false;
+    _marqueeBounds = null;
+
+    final selected = widget.controller.selectedElements;
+    if (selected.isNotEmpty) {
+      final zoom = widget.controller.viewport.zoom;
+      final layout = computeTransformHandles(selected, zoom: zoom);
+      if (layout != null) {
+        final hitRadius =
+            kind == PointerDeviceKind.mouse ||
+                kind == PointerDeviceKind.trackpad
+            ? defaultMouseHandleHitRadius
+            : defaultTouchHandleHitRadius;
+        final handle = hitTestTransformHandles(
+          layout,
+          scenePt,
+          zoom: zoom,
+          hitRadiusPx: hitRadius,
+        );
+        if (handle != null) {
+          setState(() {
+            _activeHandle = handle;
+          });
+          return;
+        }
+      }
+    }
+
+    final shift = HardwareKeyboard.instance.isShiftPressed;
+    _marqueeBaseSelection = shift
+        ? Set<String>.from(widget.controller.selectedElementIds)
+        : const <String>{};
+
+    final hit = widget.controller.hitTestAtPoint(scenePt);
+    if (shift) {
+      if (hit != null) {
+        widget.controller.toggleElementSelection(hit.id);
+      } else {
+        _isMarqueeCandidate = true;
+      }
+      return;
+    }
+
+    if (hit == null) {
+      widget.controller.clearSelection();
+      _isMarqueeCandidate = true;
+      return;
+    }
+
+    if (widget.controller.isSelected(hit.id)) {
+      if (widget.controller.selectedElementIds.length > 1) {
+        _pendingNarrowSelectionId = hit.id;
+      }
+    } else {
+      widget.controller.selectElement(hit.id);
     }
   }
 
@@ -289,6 +366,34 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       if (updated != null && !identical(updated, _previewElement)) {
         setState(() {
           _previewElement = updated;
+        });
+      }
+    } else if (tool == MiDrawTool.selection && _selectionPointerStart != null) {
+      final dx =
+          (scenePt.x - _selectionPointerStart!.x) *
+          widget.controller.viewport.zoom;
+      final dy =
+          (scenePt.y - _selectionPointerStart!.y) *
+          widget.controller.viewport.zoom;
+      if (dx * dx + dy * dy > 16.0) {
+        _selectionDidDrag = true;
+      }
+      if (_isMarqueeCandidate && _selectionDidDrag) {
+        final bounds = Bounds.fromPoints(<Point2D>[
+          _selectionPointerStart!,
+          scenePt,
+        ]);
+        final matches = getElementsInBounds(
+          widget.controller.scene.activeElements,
+          bounds,
+        );
+        final nextIds = <String>{
+          ..._marqueeBaseSelection,
+          for (final element in matches) element.id,
+        };
+        widget.controller.selectElements(nextIds);
+        setState(() {
+          _marqueeBounds = bounds;
         });
       }
     }
@@ -347,6 +452,23 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       if (finalized != null) {
         widget.controller.addElement(finalized);
       }
+    } else if (tool == MiDrawTool.selection) {
+      if (!_selectionDidDrag && _pendingNarrowSelectionId != null) {
+        widget.controller.selectElement(_pendingNarrowSelectionId!);
+      }
+      final hadMarquee = _marqueeBounds != null;
+      final hadHandle = _activeHandle != null;
+      _selectionPointerStart = null;
+      _selectionDidDrag = false;
+      _pendingNarrowSelectionId = null;
+      _isMarqueeCandidate = false;
+      _marqueeBaseSelection = const <String>{};
+      if (hadMarquee || hadHandle) {
+        setState(() {
+          _marqueeBounds = null;
+          _activeHandle = null;
+        });
+      }
     }
   }
 
@@ -367,6 +489,20 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       setState(() {
         _previewElement = null;
       });
+    } else if (tool == MiDrawTool.selection) {
+      final hadMarquee = _marqueeBounds != null;
+      final hadHandle = _activeHandle != null;
+      _selectionPointerStart = null;
+      _selectionDidDrag = false;
+      _pendingNarrowSelectionId = null;
+      _isMarqueeCandidate = false;
+      _marqueeBaseSelection = const <String>{};
+      if (hadMarquee || hadHandle) {
+        setState(() {
+          _marqueeBounds = null;
+          _activeHandle = null;
+        });
+      }
     }
   }
 
@@ -497,6 +633,16 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                       ),
                     ),
                   ),
+                  if (widget.controller.hasSelection || _marqueeBounds != null)
+                    CustomPaint(
+                      size: Size(width, height),
+                      painter: _SelectionOverlayPainter(
+                        selectedElements: widget.controller.selectedElements,
+                        viewport: widget.controller.viewport,
+                        marqueeBounds: _marqueeBounds,
+                        activeHandle: _activeHandle,
+                      ),
+                    ),
                   if (_previewElement != null)
                     CustomPaint(
                       size: Size(width, height),
@@ -578,4 +724,178 @@ class _InteractivePreviewPainter extends CustomPainter {
       previewElement != oldDelegate.previewElement ||
       viewport != oldDelegate.viewport ||
       committedVertexCount != oldDelegate.committedVertexCount;
+}
+
+class _SelectionOverlayPainter extends CustomPainter {
+  _SelectionOverlayPainter({
+    required this.selectedElements,
+    required this.viewport,
+    this.marqueeBounds,
+    this.activeHandle,
+  });
+
+  final List<ExcalidrawElement> selectedElements;
+  final SceneViewport viewport;
+  final Bounds? marqueeBounds;
+  final TransformHandleType? activeHandle;
+
+  static const Color _selectionColor = Color(0xff6965db);
+  static const Color _handleFillColor = Color(0xffffffff);
+  static const Color _marqueeFillColor = Color(0x146965db);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (selectedElements.isEmpty && marqueeBounds == null) {
+      return;
+    }
+    canvas
+      ..save()
+      ..scale(viewport.zoom)
+      ..translate(viewport.scrollX, viewport.scrollY);
+
+    final strokePaint = Paint()
+      ..color = _selectionColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0 / viewport.zoom;
+
+    final pad = 4.0 / viewport.zoom;
+    if (selectedElements.length > 1) {
+      for (final element in selectedElements) {
+        final coords = getElementAbsoluteCoords(element);
+        final rect = Rect.fromLTRB(
+          coords.x1 - pad,
+          coords.y1 - pad,
+          coords.x2 + pad,
+          coords.y2 + pad,
+        );
+        if (element.angle == 0) {
+          canvas.drawRect(rect, strokePaint);
+        } else {
+          canvas
+            ..save()
+            ..translate(coords.cx, coords.cy)
+            ..rotate(element.angle)
+            ..translate(-coords.cx, -coords.cy)
+            ..drawRect(rect, strokePaint)
+            ..restore();
+        }
+      }
+    }
+
+    final layout = computeTransformHandles(
+      selectedElements,
+      zoom: viewport.zoom,
+    );
+    if (layout != null) {
+      final boxRect = Rect.fromLTRB(
+        layout.box.minX,
+        layout.box.minY,
+        layout.box.maxX,
+        layout.box.maxY,
+      );
+      if (layout.angle == 0) {
+        canvas.drawRect(boxRect, strokePaint);
+      } else {
+        canvas
+          ..save()
+          ..translate(layout.center.x, layout.center.y)
+          ..rotate(layout.angle)
+          ..translate(-layout.center.x, -layout.center.y)
+          ..drawRect(boxRect, strokePaint)
+          ..restore();
+      }
+
+      final rotPos = layout.handles[TransformHandleType.rotation];
+      if (rotPos != null) {
+        canvas.drawLine(
+          Offset(layout.topCenter.x, layout.topCenter.y),
+          Offset(rotPos.x, rotPos.y),
+          strokePaint,
+        );
+      }
+
+      final handleSize = defaultHandleSize / viewport.zoom;
+      final handleCorner = Radius.circular(2.0 / viewport.zoom);
+      final handleStroke = Paint()
+        ..color = _selectionColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5 / viewport.zoom;
+      final handleFill = Paint()
+        ..color = _handleFillColor
+        ..style = PaintingStyle.fill;
+      final activeFill = Paint()
+        ..color = _selectionColor
+        ..style = PaintingStyle.fill;
+
+      for (final entry in layout.handles.entries) {
+        final type = entry.key;
+        final pos = entry.value;
+        final isActive = type == activeHandle;
+        final fill = isActive ? activeFill : handleFill;
+
+        if (type == TransformHandleType.rotation) {
+          final radius = handleSize * 0.55;
+          canvas
+            ..drawCircle(Offset(pos.x, pos.y), radius, fill)
+            ..drawCircle(Offset(pos.x, pos.y), radius, handleStroke);
+        } else {
+          final handleRect = RRect.fromRectAndRadius(
+            Rect.fromCenter(
+              center: Offset(pos.x, pos.y),
+              width: handleSize,
+              height: handleSize,
+            ),
+            handleCorner,
+          );
+          if (layout.angle == 0) {
+            canvas
+              ..drawRRect(handleRect, fill)
+              ..drawRRect(handleRect, handleStroke);
+          } else {
+            canvas
+              ..save()
+              ..translate(pos.x, pos.y)
+              ..rotate(layout.angle)
+              ..translate(-pos.x, -pos.y)
+              ..drawRRect(handleRect, fill)
+              ..drawRRect(handleRect, handleStroke)
+              ..restore();
+          }
+        }
+      }
+    }
+
+    if (marqueeBounds != null) {
+      final marqueeRect = Rect.fromLTRB(
+        marqueeBounds!.minX,
+        marqueeBounds!.minY,
+        marqueeBounds!.maxX,
+        marqueeBounds!.maxY,
+      );
+      final fillPaint = Paint()
+        ..color = _marqueeFillColor
+        ..style = PaintingStyle.fill;
+      canvas
+        ..drawRect(marqueeRect, fillPaint)
+        ..drawRect(marqueeRect, strokePaint);
+    }
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_SelectionOverlayPainter oldDelegate) {
+    if (viewport != oldDelegate.viewport ||
+        marqueeBounds != oldDelegate.marqueeBounds ||
+        activeHandle != oldDelegate.activeHandle ||
+        selectedElements.length != oldDelegate.selectedElements.length) {
+      return true;
+    }
+    for (var i = 0; i < selectedElements.length; i++) {
+      if (selectedElements[i] != oldDelegate.selectedElements[i]) {
+        return true;
+      }
+    }
+    return false;
+  }
 }

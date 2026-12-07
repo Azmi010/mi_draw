@@ -62,9 +62,10 @@ void main() {
       await rectDrag.up();
       await tester.pump();
 
+      // Newly drawn element is auto-selected, so selection overlay stays active.
       expect(
         tester.widgetList(find.byType(CustomPaint)).length,
-        baselineCustomPaints,
+        baselineCustomPaints + 1,
       );
       expect(controller.scene.activeElements, hasLength(1));
       final rect = controller.scene.activeElements.first;
@@ -424,5 +425,304 @@ void main() {
         expect(controller.activeTool, MiDrawTool.freedraw);
       },
     );
+  });
+
+  group('MiDrawCanvas click & multi-select (T2.10)', () {
+    testWidgets('click selects topmost element and empty click clears', (
+      tester,
+    ) async {
+      final rect = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 40,
+        y: 40,
+        width: 120,
+        height: 100,
+        backgroundColor: '#a5d8ff',
+      );
+      final ellipse = ExcalidrawEllipseElement(
+        id: 'e1',
+        x: 80,
+        y: 60,
+        width: 80,
+        height: 80,
+        backgroundColor: '#ffc9c9',
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[rect, ellipse]),
+      );
+      addTearDown(controller.dispose);
+      controller.setTool(MiDrawTool.selection);
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      // Click overlapping region -> selects topmost (ellipse).
+      await tester.tapAt(const Offset(120, 100));
+      await tester.pump();
+      expect(controller.selectedElementIds, <String>{'e1'});
+
+      // Click rectangle-only region (well outside ellipse NW handle) -> selects rect.
+      await tester.tapAt(const Offset(45, 45));
+      await tester.pump();
+      expect(controller.selectedElementIds, <String>{'r1'});
+
+      // Click empty space -> clears selection.
+      await tester.tapAt(const Offset(350, 350));
+      await tester.pump();
+      expect(controller.selectedElementIds, isEmpty);
+    });
+
+    testWidgets('Shift+click toggles multi-selection and preserves on empty', (
+      tester,
+    ) async {
+      final r1 = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 20,
+        y: 20,
+        width: 80,
+        height: 80,
+        backgroundColor: '#b2f2bb',
+      );
+      final r2 = ExcalidrawRectangleElement(
+        id: 'r2',
+        x: 150,
+        y: 20,
+        width: 80,
+        height: 80,
+        backgroundColor: '#ffec99',
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[r1, r2]),
+      );
+      addTearDown(controller.dispose);
+      controller.setTool(MiDrawTool.selection);
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      // Select r1 normally.
+      await tester.tapAt(const Offset(60, 60));
+      await tester.pump();
+      expect(controller.selectedElementIds, <String>{'r1'});
+
+      // Hold Shift and click r2 -> both selected.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.tapAt(const Offset(190, 60));
+      await tester.pump();
+      expect(controller.selectedElementIds, <String>{'r1', 'r2'});
+
+      // Shift+click empty space -> keeps both selected.
+      await tester.tapAt(const Offset(350, 350));
+      await tester.pump();
+      expect(controller.selectedElementIds, <String>{'r1', 'r2'});
+
+      // Shift+click r1 -> toggles r1 off, leaving r2.
+      await tester.tapAt(const Offset(60, 60));
+      await tester.pump();
+      expect(controller.selectedElementIds, <String>{'r2'});
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+
+      // Re-select both, then tap r1 without Shift -> narrows to r1.
+      controller.selectElements(const <String>['r1', 'r2']);
+      await tester.pump();
+      await tester.tapAt(const Offset(60, 60));
+      await tester.pump();
+      expect(controller.selectedElementIds, <String>{'r1'});
+    });
+
+    test('controller selectAtPoint supports toggle and addToSelection', () {
+      final r1 = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 0,
+        y: 0,
+        width: 50,
+        height: 50,
+        backgroundColor: '#a5d8ff',
+      );
+      final r2 = ExcalidrawRectangleElement(
+        id: 'r2',
+        x: 100,
+        y: 0,
+        width: 50,
+        height: 50,
+        backgroundColor: '#ffc9c9',
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[r1, r2]),
+      );
+      addTearDown(controller.dispose);
+
+      expect(controller.selectAtPoint(const Point2D(25, 25))?.id, 'r1');
+      expect(controller.selectedElementIds, <String>{'r1'});
+
+      expect(
+        controller
+            .selectAtPoint(const Point2D(125, 25), addToSelection: true)
+            ?.id,
+        'r2',
+      );
+      expect(controller.selectedElementIds, <String>{'r1', 'r2'});
+
+      expect(
+        controller.selectAtPoint(const Point2D(25, 25), toggle: true)?.id,
+        'r1',
+      );
+      expect(controller.selectedElementIds, <String>{'r2'});
+
+      expect(controller.selectAtPoint(const Point2D(300, 300)), isNull);
+      expect(controller.selectedElementIds, isEmpty);
+    });
+  });
+
+  group('MiDrawCanvas marquee selection (T2.11)', () {
+    testWidgets('dragging from empty space selects intersecting elements', (
+      tester,
+    ) async {
+      final r1 = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 50,
+        y: 50,
+        width: 60,
+        height: 60,
+        backgroundColor: '#a5d8ff',
+      );
+      final r2 = ExcalidrawRectangleElement(
+        id: 'r2',
+        x: 140,
+        y: 80,
+        width: 60,
+        height: 60,
+        backgroundColor: '#ffc9c9',
+      );
+      final r3 = ExcalidrawRectangleElement(
+        id: 'r3',
+        x: 300,
+        y: 300,
+        width: 50,
+        height: 50,
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[r1, r2, r3]),
+      );
+      addTearDown(controller.dispose);
+      controller.setTool(MiDrawTool.selection);
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      // Drag marquee box from (20, 20) to (160, 110) -> hits r1 and r2, not r3.
+      final drag = await tester.startGesture(
+        const Offset(20, 20),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(const Offset(160, 110));
+      await tester.pump();
+      expect(controller.selectedElementIds, <String>{'r1', 'r2'});
+
+      // Shrink marquee to (20, 20)..(120, 110) before release -> only r1.
+      await drag.moveTo(const Offset(120, 110));
+      await tester.pump();
+      expect(controller.selectedElementIds, <String>{'r1'});
+
+      await drag.up();
+      await tester.pump();
+      expect(controller.selectedElementIds, <String>{'r1'});
+    });
+
+    testWidgets('Shift+marquee merges with existing selection', (tester) async {
+      final r1 = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 20,
+        y: 20,
+        width: 50,
+        height: 50,
+        backgroundColor: '#b2f2bb',
+      );
+      final r2 = ExcalidrawRectangleElement(
+        id: 'r2',
+        x: 150,
+        y: 150,
+        width: 60,
+        height: 60,
+        backgroundColor: '#ffec99',
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[r1, r2]),
+      );
+      addTearDown(controller.dispose);
+      controller
+        ..setTool(MiDrawTool.selection)
+        ..selectElement('r1');
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      final drag = await tester.startGesture(
+        const Offset(130, 130),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(const Offset(220, 220));
+      await tester.pump();
+      await drag.up();
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+
+      expect(controller.selectedElementIds, <String>{'r1', 'r2'});
+    });
+  });
+
+  group('MiDrawCanvas transform handles (T2.12)', () {
+    testWidgets('touching corner and rotation handles grabs handle', (
+      tester,
+    ) async {
+      final rect = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 100,
+        y: 100,
+        width: 120,
+        height: 80,
+        backgroundColor: '#a5d8ff',
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[rect]),
+      );
+      addTearDown(controller.dispose);
+      controller
+        ..setTool(MiDrawTool.selection)
+        ..selectElement('r1');
+
+      final canvasKey = GlobalKey<MiDrawCanvasState>();
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: MiDrawCanvas(key: canvasKey, controller: controller),
+          ),
+        ),
+      );
+
+      // Touch 16px outside SE corner (224, 184) -> within 22px touch radius!
+      final touchSe = await tester.startGesture(const Offset(240, 184));
+      // Advance past 55ms disambiguation window.
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(
+        canvasKey.currentState!.activeTransformHandle,
+        TransformHandleType.se,
+      );
+      // Selection must remain intact (not cleared or marquee-started).
+      expect(controller.selectedElementIds, <String>{'r1'});
+
+      await touchSe.up();
+      await tester.pump();
+      expect(canvasKey.currentState!.activeTransformHandle, isNull);
+
+      // Touch rotation handle at (160, 96 - 22) = (160, 74).
+      final touchRot = await tester.startGesture(const Offset(160, 74));
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(
+        canvasKey.currentState!.activeTransformHandle,
+        TransformHandleType.rotation,
+      );
+
+      await touchRot.up();
+      await tester.pump();
+      expect(canvasKey.currentState!.activeTransformHandle, isNull);
+    });
   });
 }

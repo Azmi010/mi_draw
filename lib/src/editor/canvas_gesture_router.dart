@@ -466,7 +466,7 @@ class MiDrawGestureRecognizer extends OneSequenceGestureRecognizer {
         event.pointer == _primaryActionPointer) {
       // Quick tap within 55 ms: commit start + end retroactively.
       _cancelGraceTimer();
-      _flushPendingTouchSamples();
+      _flushPendingTouchSamples(requireActivePointer: false);
       final sample = _sampleFromEvent(event);
       final tool = _activeActionTool ?? controller.activeTool;
       callbacks.onActionEnd?.call(tool, sample);
@@ -632,14 +632,15 @@ class MiDrawGestureRecognizer extends OneSequenceGestureRecognizer {
     _graceTimer = null;
   }
 
-  void _flushPendingTouchSamples() {
+  void _flushPendingTouchSamples({bool requireActivePointer = true}) {
     _cancelGraceTimer();
     if (_phase != CanvasInteractionPhase.disambiguating ||
         _pendingTouchSamples.isEmpty) {
       return;
     }
     final pointer = _primaryActionPointer;
-    if (pointer == null || !_activePointers.containsKey(pointer)) {
+    if (pointer == null ||
+        (requireActivePointer && !_activePointers.containsKey(pointer))) {
       _pendingTouchSamples.clear();
       return;
     }

@@ -278,6 +278,19 @@ class ExcalidrawFreedrawElement extends ExcalidrawElement {
   );
 
   @override
+  ExcalidrawFreedrawElement copyWithVersion({
+    int? version,
+    int? versionNonce,
+    int? updated,
+    bool? isDeleted,
+  }) => copyWith(
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    isDeleted: isDeleted,
+  );
+
+  @override
   Map<String, Object?> toJson() {
     final result = toBaseJson();
     result['points'] = points.map((p) => p.toJson()).toList();
@@ -508,6 +521,19 @@ class ExcalidrawTextElement extends ExcalidrawElement {
   );
 
   @override
+  ExcalidrawTextElement copyWithVersion({
+    int? version,
+    int? versionNonce,
+    int? updated,
+    bool? isDeleted,
+  }) => copyWith(
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    isDeleted: isDeleted,
+  );
+
+  @override
   Map<String, Object?> toJson() {
     final result = toBaseJson();
     result['text'] = text;
@@ -718,6 +744,19 @@ class ExcalidrawImageElement extends ExcalidrawElement {
   );
 
   @override
+  ExcalidrawImageElement copyWithVersion({
+    int? version,
+    int? versionNonce,
+    int? updated,
+    bool? isDeleted,
+  }) => copyWith(
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    isDeleted: isDeleted,
+  );
+
+  @override
   Map<String, Object?> toJson() {
     final result = toBaseJson();
     result['fileId'] = fileId;
@@ -858,6 +897,19 @@ class ExcalidrawFrameElement extends ExcalidrawElement {
       unknownProperties: unknownProperties,
     ),
     name: identical(name, elementFieldUnset) ? this.name : name as String?,
+  );
+
+  @override
+  ExcalidrawFrameElement copyWithVersion({
+    int? version,
+    int? versionNonce,
+    int? updated,
+    bool? isDeleted,
+  }) => copyWith(
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    isDeleted: isDeleted,
   );
 
   @override

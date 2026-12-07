@@ -1,8 +1,22 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_draw/mi_draw.dart';
+
+class _SteppedRandom implements math.Random {
+  var _next = 100;
+
+  @override
+  int nextInt(int max) => (_next++) % max;
+
+  @override
+  double nextDouble() => 0;
+
+  @override
+  bool nextBool() => false;
+}
 
 void main() {
   group('MiDrawController', () {
@@ -128,5 +142,291 @@ void main() {
       expect(controller.viewport.zoom, 1.0);
       expect(controller.viewport.scrollX, 0.0);
     });
+
+    test('manages active tool, tool lock, and viewMode restrictions', () {
+      final controller = MiDrawController(
+        initialScene: Scene(
+          elements: <ExcalidrawElement>[
+            ExcalidrawRectangleElement(id: 'r1', width: 50, height: 50),
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      var notifications = 0;
+      controller.addListener(() => notifications++);
+
+      expect(controller.activeTool, MiDrawTool.selection);
+      expect(controller.isToolLocked, isFalse);
+      expect(controller.viewModeEnabled, isFalse);
+
+      controller.setTool(MiDrawTool.rectangle, locked: true);
+      expect(controller.activeTool, MiDrawTool.rectangle);
+      expect(controller.isToolLocked, isTrue);
+      expect(notifications, 1);
+
+      // No notification when state is unchanged.
+      controller.setTool(MiDrawTool.rectangle, locked: true);
+      expect(notifications, 1);
+
+      controller.setToolLocked(locked: false);
+      expect(controller.isToolLocked, isFalse);
+      expect(notifications, 2);
+
+      controller.selectElement('r1');
+      expect(controller.selectedElementIds, <String>{'r1'});
+      expect(notifications, 3);
+
+      // Entering view mode clears selection and switches drawing tools to hand.
+      controller.setViewMode(enabled: true);
+      expect(controller.viewModeEnabled, isTrue);
+      expect(controller.activeTool, MiDrawTool.hand);
+      expect(controller.selectedElementIds, isEmpty);
+      expect(notifications, 4);
+
+      // Drawing tools and editing are ignored in view mode.
+      controller.setTool(MiDrawTool.ellipse);
+      expect(controller.activeTool, MiDrawTool.hand);
+      controller.setEditingElement('r1');
+      expect(controller.editingElementId, isNull);
+      expect(notifications, 4);
+
+      // Selection tool is still allowed in view mode.
+      controller.setTool(MiDrawTool.selection);
+      expect(controller.activeTool, MiDrawTool.selection);
+      expect(notifications, 5);
+
+      controller.setViewMode(enabled: false);
+      expect(controller.viewModeEnabled, isFalse);
+      expect(notifications, 6);
+    });
+
+    test('manages element selection and ignores deleted/missing elements', () {
+      final controller = MiDrawController(
+        initialScene: Scene(
+          elements: <ExcalidrawElement>[
+            ExcalidrawRectangleElement(id: 'r1', width: 40, height: 40),
+            ExcalidrawEllipseElement(id: 'e1', width: 40, height: 40),
+            ExcalidrawDiamondElement(
+              id: 'd1',
+              width: 40,
+              height: 40,
+              isDeleted: true,
+            ),
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      controller.selectElement('r1');
+      expect(controller.selectedElementIds, <String>{'r1'});
+      expect(controller.hasSelection, isTrue);
+      expect(controller.isSelected('r1'), isTrue);
+      expect(controller.selectedElements.map((e) => e.id), <String>['r1']);
+
+      controller.selectElement('e1', addToSelection: true);
+      expect(controller.selectedElementIds, <String>{'r1', 'e1'});
+
+      // Soft-deleted and unknown IDs are ignored.
+      controller
+        ..selectElement('d1', addToSelection: true)
+        ..selectElement('missing', addToSelection: true);
+      expect(controller.selectedElementIds, <String>{'r1', 'e1'});
+
+      controller.toggleElementSelection('r1');
+      expect(controller.selectedElementIds, <String>{'e1'});
+
+      controller.toggleElementSelection('r1');
+      expect(controller.selectedElementIds, <String>{'e1', 'r1'});
+
+      controller.deselectElement('e1');
+      expect(controller.selectedElementIds, <String>{'r1'});
+
+      controller.selectAll();
+      expect(controller.selectedElementIds, <String>{'r1', 'e1'});
+
+      controller.clearSelection();
+      expect(controller.selectedElementIds, isEmpty);
+      expect(controller.hasSelection, isFalse);
+
+      // Single select of unknown ID clears current selection.
+      controller
+        ..selectElement('r1')
+        ..selectElement('missing');
+      expect(controller.selectedElementIds, isEmpty);
+    });
+
+    test(
+      'manages editingElementId and clears selection/editing on loadScene',
+      () {
+        final controller = MiDrawController(
+          initialScene: Scene(
+            elements: <ExcalidrawElement>[
+              ExcalidrawTextElement(id: 't1', text: 'Hello'),
+            ],
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        controller
+          ..selectElement('t1')
+          ..setEditingElement('t1');
+        expect(controller.editingElementId, 't1');
+
+        // Setting tool clears editingElementId.
+        controller.setTool(MiDrawTool.rectangle);
+        expect(controller.editingElementId, isNull);
+
+        controller.setEditingElement('t1');
+        expect(controller.editingElementId, 't1');
+
+        // Loading a new scene clears selection and editingElementId.
+        controller.loadScene(Scene());
+        expect(controller.selectedElementIds, isEmpty);
+        expect(controller.editingElementId, isNull);
+      },
+    );
+
+    test('updates currentStyle and appState', () {
+      final controller = MiDrawController();
+      addTearDown(controller.dispose);
+
+      var notifications = 0;
+      controller
+        ..addListener(() => notifications++)
+        ..updateCurrentStyle(
+          (style) => style.copyWith(
+            strokeColor: '#e03131',
+            strokeWidth: 4,
+            roughness: 0,
+          ),
+        );
+      expect(controller.currentStyle.strokeColor, '#e03131');
+      expect(controller.currentStyle.strokeWidth, 4);
+      expect(controller.currentStyle.roughness, 0);
+      expect(notifications, 1);
+
+      controller
+        ..setTheme(ExcalidrawTheme.dark)
+        ..setViewBackgroundColor('#121212')
+        ..setGridModeEnabled(enabled: true)
+        ..setGridSize(25);
+
+      expect(controller.appState.theme, ExcalidrawTheme.dark);
+      expect(controller.appState.viewBackgroundColor, '#121212');
+      expect(controller.appState.gridModeEnabled, isTrue);
+      expect(controller.appState.gridSize, 25);
+      expect(notifications, 5);
+
+      expect(() => controller.setGridSize(0), throwsArgumentError);
+
+      controller.updateAppState(
+        (app) => app.copyWith(scrollX: 42, scrollY: -18, zoom: 1.5),
+        syncViewport: true,
+      );
+      expect(controller.viewport.scrollX, 42);
+      expect(controller.viewport.scrollY, -18);
+      expect(controller.viewport.zoom, 1.5);
+    });
+
+    test(
+      'adds, updates, and soft-deletes elements with version metadata bumps',
+      () {
+        var now = 1000;
+        final controller = MiDrawController(
+          random: _SteppedRandom(),
+          clock: () => now += 50,
+        );
+        addTearDown(controller.dispose);
+
+        var notifications = 0;
+        controller.addListener(() => notifications++);
+
+        final r1 = ExcalidrawRectangleElement(
+          id: 'r1',
+          x: 10,
+          y: 20,
+          width: 100,
+          height: 50,
+        );
+        final t1 = ExcalidrawTextElement(id: 't1', text: 'Label');
+
+        final added = controller.addElements(<ExcalidrawElement>[
+          r1,
+          t1,
+        ], select: true);
+        expect(added, hasLength(2));
+        expect(controller.scene.elements, hasLength(2));
+        expect(controller.selectedElementIds, <String>{'r1', 't1'});
+        expect(notifications, 1);
+
+        // Update single element bumps version, versionNonce, and updated.
+        final updatedRect = controller.updateElement(
+          'r1',
+          (current) => (current as ExcalidrawRectangleElement).copyWith(x: 40),
+        );
+        expect(updatedRect, isNotNull);
+        expect(updatedRect!.x, 40);
+        expect(updatedRect.version, 2);
+        expect(updatedRect.versionNonce, 100);
+        expect(updatedRect.updated, 1050);
+        expect(notifications, 2);
+
+        // No-op update does not bump version or notify listeners.
+        final unchanged = controller.updateElement(
+          'r1',
+          (current) => (current as ExcalidrawRectangleElement).copyWith(x: 40),
+        );
+        expect(unchanged!.version, 2);
+        expect(notifications, 2);
+
+        // Unknown element returns null without notifying.
+        expect(
+          controller.updateElement('missing', (current) => current),
+          isNull,
+        );
+        expect(notifications, 2);
+
+        // Batch update notifies once and bumps all changed elements.
+        final batchUpdated = controller.updateElements(<String>[
+          'r1',
+          't1',
+        ], (current) => current.copyWithVersion(isDeleted: false));
+        expect(batchUpdated, hasLength(2));
+        expect(notifications, 2); // No fields changed.
+
+        final batchMoved = controller.updateElements(
+          <String>['r1', 't1'],
+          (current) => switch (current) {
+            ExcalidrawRectangleElement rect => rect.copyWith(y: 80),
+            ExcalidrawTextElement text => text.copyWith(y: 90),
+            _ => current,
+          },
+        );
+        expect(batchMoved.map((e) => e.version), <int>[3, 2]);
+        expect(batchMoved.map((e) => e.versionNonce), <int>[101, 102]);
+        expect(batchMoved.map((e) => e.updated), <int>[1100, 1150]);
+        expect(notifications, 3);
+
+        // Soft-delete clears selection and editingElementId and bumps version.
+        controller.setEditingElement('t1');
+        expect(notifications, 4);
+
+        final deleted = controller.deleteElements(<String>['t1']);
+        expect(deleted, hasLength(1));
+        expect(deleted.first.isDeleted, isTrue);
+        expect(deleted.first.version, 3);
+        expect(deleted.first.versionNonce, 103);
+        expect(deleted.first.updated, 1200);
+        expect(controller.getElementById('t1'), isNull);
+        expect(
+          controller.getElementById('t1', includeDeleted: true)?.isDeleted,
+          isTrue,
+        );
+        expect(controller.selectedElementIds, <String>{'r1'});
+        expect(controller.editingElementId, isNull);
+        expect(notifications, 5);
+      },
+    );
   });
 }

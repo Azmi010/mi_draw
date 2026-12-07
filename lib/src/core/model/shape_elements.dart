@@ -107,6 +107,19 @@ class ExcalidrawRectangleElement extends ExcalidrawElement {
   );
 
   @override
+  ExcalidrawRectangleElement copyWithVersion({
+    int? version,
+    int? versionNonce,
+    int? updated,
+    bool? isDeleted,
+  }) => copyWith(
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    isDeleted: isDeleted,
+  );
+
+  @override
   Map<String, Object?> toJson() => toBaseJson();
 
   @override
@@ -221,6 +234,19 @@ class ExcalidrawEllipseElement extends ExcalidrawElement {
   );
 
   @override
+  ExcalidrawEllipseElement copyWithVersion({
+    int? version,
+    int? versionNonce,
+    int? updated,
+    bool? isDeleted,
+  }) => copyWith(
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    isDeleted: isDeleted,
+  );
+
+  @override
   Map<String, Object?> toJson() => toBaseJson();
 
   @override
@@ -332,6 +358,19 @@ class ExcalidrawDiamondElement extends ExcalidrawElement {
       customData: customData,
       unknownProperties: unknownProperties,
     ),
+  );
+
+  @override
+  ExcalidrawDiamondElement copyWithVersion({
+    int? version,
+    int? versionNonce,
+    int? updated,
+    bool? isDeleted,
+  }) => copyWith(
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    isDeleted: isDeleted,
   );
 
   @override

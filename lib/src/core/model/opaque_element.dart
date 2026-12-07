@@ -187,6 +187,19 @@ class ExcalidrawOpaqueElement extends ExcalidrawElement {
   }
 
   @override
+  ExcalidrawOpaqueElement copyWithVersion({
+    int? version,
+    int? versionNonce,
+    int? updated,
+    bool? isDeleted,
+  }) => copyWith(
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    isDeleted: isDeleted,
+  );
+
+  @override
   Map<String, Object?> toJson() =>
       deepCopyMutableJsonValue(rawJson)! as Map<String, Object?>;
 

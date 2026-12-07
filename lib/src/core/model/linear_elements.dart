@@ -565,6 +565,19 @@ class ExcalidrawLineElement extends ExcalidrawLinearElement {
   }
 
   @override
+  ExcalidrawLineElement copyWithVersion({
+    int? version,
+    int? versionNonce,
+    int? updated,
+    bool? isDeleted,
+  }) => copyWith(
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    isDeleted: isDeleted,
+  );
+
+  @override
   Map<String, Object?> toJson() {
     final result = toLinearJson();
     if (polygon != null) {
@@ -832,6 +845,19 @@ class ExcalidrawArrowElement extends ExcalidrawLinearElement {
           : endIsSpecial as bool?,
     );
   }
+
+  @override
+  ExcalidrawArrowElement copyWithVersion({
+    int? version,
+    int? versionNonce,
+    int? updated,
+    bool? isDeleted,
+  }) => copyWith(
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    isDeleted: isDeleted,
+  );
 
   @override
   Map<String, Object?> toJson() {

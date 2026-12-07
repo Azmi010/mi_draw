@@ -1,9 +1,14 @@
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
 import '../core/geometry/viewport.dart';
+import '../core/model/app_state.dart';
+import '../core/model/editor_state.dart';
+import '../core/model/element_mutation.dart';
+import '../core/model/excalidraw_element.dart';
 import '../core/model/scene.dart';
 import '../core/serialization/scene_restore.dart';
 import 'image_painter.dart';
@@ -12,30 +17,41 @@ import 'png_exporter.dart';
 import 'shape_cache.dart';
 import 'svg_exporter.dart';
 
-/// Read-only controller for loading, inspecting, viewing, and exporting an
+/// Controller for loading, inspecting, viewing, editing, and exporting an
 /// Excalidraw [Scene].
 ///
-/// Manages the active [scene], its [viewportController] for pan/zoom/fit
-/// operations, and rendering caches ([imageCache] and [shapeCache]).
+/// Manages the active [scene], [editorState] (active tool, selection, and
+/// default item styles), [viewportController] for pan/zoom/fit operations,
+/// and rendering caches ([imageCache] and [shapeCache]).
 ///
 /// Example:
 /// ```dart
 /// final controller = MiDrawController();
 /// controller.loadFromJson(excalidrawJsonString);
+/// controller.setTool(MiDrawTool.rectangle);
 /// final svg = controller.exportSvg();
 /// final png = await controller.exportPng(scale: 2, background: true);
 /// ```
 class MiDrawController extends ChangeNotifier {
-  /// Creates a [MiDrawController] with an optional [initialScene] and
-  /// [initialViewport].
+  /// Creates a [MiDrawController] with an optional [initialScene],
+  /// [initialViewport], [initialEditorState], and optional [random] / [clock]
+  /// overrides for deterministic testing.
   MiDrawController({
     Scene? initialScene,
     SceneViewport? initialViewport,
+    EditorState? initialEditorState,
     DecodedImageCache? imageCache,
     ShapeCache? shapeCache,
+    math.Random? random,
+    int Function()? clock,
   }) : _scene = initialScene ?? Scene(),
+       _editorState = initialEditorState ?? EditorState(),
        imageCache = imageCache ?? DecodedImageCache(),
-       shapeCache = shapeCache ?? ShapeCache() {
+       shapeCache = shapeCache ?? ShapeCache(),
+       // ignore: prefer_initializing_formals
+       _random = random,
+       // ignore: prefer_initializing_formals
+       _clock = clock {
     viewportController = MiDrawViewerController(
       initialViewport:
           initialViewport ?? SceneViewport.fromAppState(_scene.appState),
@@ -43,6 +59,9 @@ class MiDrawController extends ChangeNotifier {
   }
 
   Scene _scene;
+  EditorState _editorState;
+  final math.Random? _random;
+  final int Function()? _clock;
 
   /// Controller managing the viewer's pan, zoom, and fit-to-content state.
   late final MiDrawViewerController viewportController;
@@ -56,15 +75,61 @@ class MiDrawController extends ChangeNotifier {
   /// Current loaded [Scene].
   Scene get scene => _scene;
 
+  /// Current [AppState] of [scene].
+  AppState get appState => _scene.appState;
+
+  /// Current immutable [EditorState] snapshot.
+  EditorState get editorState => _editorState;
+
+  /// Currently active editor tool.
+  MiDrawTool get activeTool => _editorState.activeTool;
+
+  /// Whether [activeTool] remains active after completing a drawing action.
+  bool get isToolLocked => _editorState.toolLocked;
+
+  /// IDs of currently selected elements.
+  Set<String> get selectedElementIds => _editorState.selectedElementIds;
+
+  /// Active (non-deleted) elements currently selected in [scene].
+  List<ExcalidrawElement> get selectedElements {
+    final ids = _editorState.selectedElementIds;
+    if (ids.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+    return _scene.activeElements
+        .where((element) => ids.contains(element.id))
+        .toList();
+  }
+
+  /// Whether at least one element is selected.
+  bool get hasSelection => _editorState.hasSelection;
+
+  /// Returns `true` if [elementId] is currently selected.
+  bool isSelected(String elementId) => _editorState.isSelected(elementId);
+
+  /// ID of the element currently being edited inline, or `null`.
+  String? get editingElementId => _editorState.editingElementId;
+
+  /// Whether the editor is in read-only view mode.
+  bool get viewModeEnabled => _editorState.viewModeEnabled;
+
+  /// Default styling applied to newly created elements.
+  EditorStyleState get currentStyle => _editorState.currentStyle;
+
   /// Current viewport state from [viewportController].
   SceneViewport get viewport => viewportController.viewport;
 
   /// Replaces the current [scene] and notifies listeners.
   ///
-  /// When [syncViewport] is `true` (the default), updates [viewportController]
-  /// scroll and zoom from [Scene.appState] while preserving viewport dimensions.
+  /// Clears any active selection and inline editing state. When [syncViewport]
+  /// is `true` (the default), updates [viewportController] scroll and zoom from
+  /// [Scene.appState] while preserving viewport dimensions.
   void loadScene(Scene scene, {bool syncViewport = true}) {
     _scene = scene;
+    _editorState = _editorState.copyWith(
+      selectedElementIds: const <String>{},
+      editingElementId: null,
+    );
     if (syncViewport) {
       final current = viewportController.viewport;
       viewportController.setViewport(
@@ -171,6 +236,382 @@ class MiDrawController extends ChangeNotifier {
   void resetViewport() {
     viewportController.reset();
   }
+
+  /// Sets the active editor [tool] and optionally updates [locked].
+  ///
+  /// In view-only mode, drawing tools and eraser are ignored.
+  void setTool(MiDrawTool tool, {bool? locked}) {
+    if (_editorState.viewModeEnabled &&
+        (tool.isDrawingTool || tool == MiDrawTool.eraser)) {
+      return;
+    }
+    final next = _editorState.copyWith(
+      activeTool: tool,
+      toolLocked: locked ?? _editorState.toolLocked,
+      editingElementId: null,
+    );
+    _updateEditorState(next);
+  }
+
+  /// Sets whether the active tool stays locked after a drawing action.
+  void setToolLocked({required bool locked}) {
+    _updateEditorState(_editorState.copyWith(toolLocked: locked));
+  }
+
+  /// Enables or disables read-only view mode.
+  ///
+  /// Enabling view mode clears selection and inline editing, and switches away
+  /// from drawing/eraser tools to [MiDrawTool.hand].
+  void setViewMode({required bool enabled}) {
+    if (_editorState.viewModeEnabled == enabled) {
+      return;
+    }
+    final nextTool =
+        enabled &&
+            (_editorState.activeTool.isDrawingTool ||
+                _editorState.activeTool == MiDrawTool.eraser)
+        ? MiDrawTool.hand
+        : _editorState.activeTool;
+    _updateEditorState(
+      _editorState.copyWith(
+        viewModeEnabled: enabled,
+        activeTool: nextTool,
+        selectedElementIds: enabled
+            ? const <String>{}
+            : _editorState.selectedElementIds,
+        editingElementId: enabled ? null : _editorState.editingElementId,
+      ),
+    );
+  }
+
+  /// Selects a single active element by [elementId].
+  ///
+  /// When [addToSelection] is `true`, keeps existing selected elements.
+  /// Non-existent or soft-deleted element IDs are ignored.
+  void selectElement(String elementId, {bool addToSelection = false}) {
+    if (!_isActiveElementId(elementId)) {
+      if (!addToSelection) {
+        clearSelection();
+      }
+      return;
+    }
+    final nextIds = addToSelection
+        ? <String>{..._editorState.selectedElementIds, elementId}
+        : <String>{elementId};
+    _updateEditorState(_editorState.copyWith(selectedElementIds: nextIds));
+  }
+
+  /// Selects all active elements matching [elementIds].
+  ///
+  /// When [addToSelection] is `true`, merges with the current selection.
+  void selectElements(
+    Iterable<String> elementIds, {
+    bool addToSelection = false,
+  }) {
+    final activeIds = _activeElementIdSet();
+    final validIds = elementIds.where(activeIds.contains);
+    final nextIds = addToSelection
+        ? <String>{..._editorState.selectedElementIds, ...validIds}
+        : validIds.toSet();
+    _updateEditorState(_editorState.copyWith(selectedElementIds: nextIds));
+  }
+
+  /// Removes [elementId] from the current selection.
+  void deselectElement(String elementId) {
+    if (!_editorState.selectedElementIds.contains(elementId)) {
+      return;
+    }
+    final nextIds = Set<String>.from(_editorState.selectedElementIds)
+      ..remove(elementId);
+    _updateEditorState(_editorState.copyWith(selectedElementIds: nextIds));
+  }
+
+  /// Toggles selection membership for [elementId].
+  void toggleElementSelection(String elementId) {
+    if (_editorState.selectedElementIds.contains(elementId)) {
+      deselectElement(elementId);
+    } else {
+      selectElement(elementId, addToSelection: true);
+    }
+  }
+
+  /// Selects all active (non-deleted) elements in [scene].
+  void selectAll() {
+    _updateEditorState(
+      _editorState.copyWith(selectedElementIds: _activeElementIdSet()),
+    );
+  }
+
+  /// Clears all selected elements.
+  void clearSelection() {
+    if (_editorState.selectedElementIds.isEmpty) {
+      return;
+    }
+    _updateEditorState(
+      _editorState.copyWith(selectedElementIds: const <String>{}),
+    );
+  }
+
+  /// Sets or clears the element ID currently being edited inline.
+  void setEditingElement(String? elementId) {
+    if (_editorState.viewModeEnabled && elementId != null) {
+      return;
+    }
+    if (elementId != null && !_isActiveElementId(elementId)) {
+      return;
+    }
+    _updateEditorState(_editorState.copyWith(editingElementId: elementId));
+  }
+
+  /// Replaces [currentStyle] with [style].
+  void setCurrentStyle(EditorStyleState style) {
+    _updateEditorState(_editorState.copyWith(currentStyle: style));
+  }
+
+  /// Updates [currentStyle] using [updater].
+  void updateCurrentStyle(
+    EditorStyleState Function(EditorStyleState current) updater,
+  ) {
+    setCurrentStyle(updater(_editorState.currentStyle));
+  }
+
+  /// Updates [Scene.appState] using [updater] and notifies listeners.
+  ///
+  /// When [syncViewport] is `true`, updates [viewportController] scroll and
+  /// zoom from the resulting [AppState].
+  void updateAppState(
+    AppState Function(AppState current) updater, {
+    bool syncViewport = false,
+  }) {
+    final nextAppState = updater(_scene.appState);
+    if (nextAppState == _scene.appState) {
+      return;
+    }
+    _scene = _scene.copyWith(appState: nextAppState);
+    if (syncViewport) {
+      final current = viewportController.viewport;
+      viewportController.setViewport(
+        SceneViewport.fromAppState(
+          nextAppState,
+          width: current.width,
+          height: current.height,
+        ),
+      );
+    }
+    notifyListeners();
+  }
+
+  /// Updates [AppState.theme].
+  void setTheme(ExcalidrawTheme theme) {
+    updateAppState((current) => current.copyWith(theme: theme));
+  }
+
+  /// Updates [AppState.viewBackgroundColor].
+  void setViewBackgroundColor(String color) {
+    updateAppState((current) => current.copyWith(viewBackgroundColor: color));
+  }
+
+  /// Enables or disables the background grid in [AppState.gridModeEnabled].
+  void setGridModeEnabled({required bool enabled}) {
+    updateAppState((current) => current.copyWith(gridModeEnabled: enabled));
+  }
+
+  /// Updates [AppState.gridSize] (must be `> 0`).
+  void setGridSize(int gridSize) {
+    if (gridSize <= 0) {
+      throw ArgumentError.value(gridSize, 'gridSize', 'Must be positive.');
+    }
+    updateAppState((current) => current.copyWith(gridSize: gridSize));
+  }
+
+  /// Returns the element with [elementId], or `null` if not found.
+  ///
+  /// Soft-deleted elements are excluded unless [includeDeleted] is `true`.
+  ExcalidrawElement? getElementById(
+    String elementId, {
+    bool includeDeleted = false,
+  }) {
+    for (final element in _scene.elements) {
+      if (element.id == elementId && (includeDeleted || !element.isDeleted)) {
+        return element;
+      }
+    }
+    return null;
+  }
+
+  /// Appends [element] to [scene] and notifies listeners.
+  ///
+  /// When [bumpVersion] is `true`, bumps `version`, `versionNonce`, and
+  /// `updated` before inserting. When [select] is `true` and the element is
+  /// active, selects it.
+  ExcalidrawElement addElement(
+    ExcalidrawElement element, {
+    bool bumpVersion = false,
+    bool select = false,
+  }) => addElements(
+    <ExcalidrawElement>[element],
+    bumpVersion: bumpVersion,
+    select: select,
+  ).first;
+
+  /// Appends [elements] to [scene] in a single batch and notifies listeners.
+  ///
+  /// When [bumpVersion] is `true`, bumps `version`, `versionNonce`, and
+  /// `updated` on each added element. When [select] is `true`, replaces the
+  /// current selection with the added active element IDs.
+  List<ExcalidrawElement> addElements(
+    Iterable<ExcalidrawElement> elements, {
+    bool bumpVersion = false,
+    bool select = false,
+  }) {
+    final added = <ExcalidrawElement>[
+      for (final element in elements)
+        if (bumpVersion)
+          bumpElementVersion(element, random: _random, now: _clock)
+        else
+          element,
+    ];
+    if (added.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+    _scene = _scene.copyWith(
+      elements: <ExcalidrawElement>[..._scene.elements, ...added],
+    );
+    if (select) {
+      final activeAddedIds = <String>{
+        for (final element in added)
+          if (!element.isDeleted) element.id,
+      };
+      _editorState = _editorState.copyWith(selectedElementIds: activeAddedIds);
+    }
+    notifyListeners();
+    return List<ExcalidrawElement>.unmodifiable(added);
+  }
+
+  /// Applies [updater] to the element with [elementId] and updates [scene].
+  ///
+  /// When [bumpVersion] is `true` (the default) and the element changes,
+  /// increments `version`, mints a new `versionNonce`, and updates `updated`.
+  /// Returns the resulting element, or `null` if [elementId] was not found.
+  ExcalidrawElement? updateElement(
+    String elementId,
+    ExcalidrawElement Function(ExcalidrawElement current) updater, {
+    bool bumpVersion = true,
+  }) {
+    final updated = updateElements(
+      <String>[elementId],
+      updater,
+      bumpVersion: bumpVersion,
+    );
+    return updated.isEmpty ? null : updated.first;
+  }
+
+  /// Applies [updater] to all elements matching [elementIds] in a single batch.
+  ///
+  /// Only notifies listeners when at least one element changes. Returns the
+  /// list of updated elements (or unchanged elements if [updater] returned
+  /// equal instances).
+  List<ExcalidrawElement> updateElements(
+    Iterable<String> elementIds,
+    ExcalidrawElement Function(ExcalidrawElement current) updater, {
+    bool bumpVersion = true,
+  }) {
+    final targetIds = elementIds.toSet();
+    if (targetIds.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+
+    var changed = false;
+    final results = <ExcalidrawElement>[];
+    final nextElements = <ExcalidrawElement>[
+      for (final element in _scene.elements)
+        if (targetIds.contains(element.id))
+          () {
+            final mutated = mutateElement(
+              element,
+              updater,
+              bumpVersion: bumpVersion,
+              random: _random,
+              now: _clock,
+            );
+            if (!identical(mutated, element) && mutated != element) {
+              changed = true;
+            }
+            results.add(mutated);
+            return mutated;
+          }()
+        else
+          element,
+    ];
+
+    if (changed) {
+      _scene = _scene.copyWith(elements: nextElements);
+      notifyListeners();
+    }
+    return List<ExcalidrawElement>.unmodifiable(results);
+  }
+
+  /// Soft-deletes all active elements matching [elementIds], bumping their
+  /// `version`, `versionNonce`, and `updated`, and removes them from selection.
+  ///
+  /// Returns the soft-deleted elements.
+  List<ExcalidrawElement> deleteElements(Iterable<String> elementIds) {
+    final targetIds = elementIds.toSet();
+    if (targetIds.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+
+    final deleted = <ExcalidrawElement>[];
+    final deletedIds = <String>{};
+    final nextElements = <ExcalidrawElement>[
+      for (final element in _scene.elements)
+        if (targetIds.contains(element.id) && !element.isDeleted)
+          () {
+            final next = softDeleteElement(
+              element,
+              random: _random,
+              now: _clock,
+            );
+            deleted.add(next);
+            deletedIds.add(next.id);
+            return next;
+          }()
+        else
+          element,
+    ];
+
+    if (deleted.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+
+    _scene = _scene.copyWith(elements: nextElements);
+    final nextSelected = Set<String>.from(_editorState.selectedElementIds)
+      ..removeAll(deletedIds);
+    final nextEditing = deletedIds.contains(_editorState.editingElementId)
+        ? null
+        : _editorState.editingElementId;
+    _editorState = _editorState.copyWith(
+      selectedElementIds: nextSelected,
+      editingElementId: nextEditing,
+    );
+    notifyListeners();
+    return List<ExcalidrawElement>.unmodifiable(deleted);
+  }
+
+  void _updateEditorState(EditorState next) {
+    if (next == _editorState) {
+      return;
+    }
+    _editorState = next;
+    notifyListeners();
+  }
+
+  Set<String> _activeElementIdSet() => <String>{
+    for (final element in _scene.activeElements) element.id,
+  };
+
+  bool _isActiveElementId(String elementId) =>
+      _scene.activeElements.any((element) => element.id == elementId);
 
   @override
   void dispose() {

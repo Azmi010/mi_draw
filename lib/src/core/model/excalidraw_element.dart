@@ -475,6 +475,14 @@ abstract class ExcalidrawElement {
     unknownProperties: unknownProperties ?? this.unknownProperties,
   );
 
+  /// Returns a copy of this element with updated version/sync metadata.
+  ExcalidrawElement copyWithVersion({
+    int? version,
+    int? versionNonce,
+    int? updated,
+    bool? isDeleted,
+  });
+
   /// Serializes this element to a JSON-compatible map.
   Map<String, Object?> toJson();
 
@@ -714,6 +722,19 @@ class RawExcalidrawElement extends ExcalidrawElement {
       customData: customData,
       unknownProperties: unknownProperties,
     ),
+  );
+
+  @override
+  RawExcalidrawElement copyWithVersion({
+    int? version,
+    int? versionNonce,
+    int? updated,
+    bool? isDeleted,
+  }) => copyWith(
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    isDeleted: isDeleted,
   );
 
   @override

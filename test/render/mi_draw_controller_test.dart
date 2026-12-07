@@ -428,5 +428,29 @@ void main() {
         expect(notifications, 5);
       },
     );
+
+    test('zoomIn, zoomOut, and resetZoom clamp and update viewport', () {
+      final controller = MiDrawController(
+        initialViewport: const SceneViewport(width: 400, height: 300),
+      );
+      addTearDown(controller.dispose);
+
+      expect(controller.viewport.zoom, 1);
+
+      controller.zoomIn();
+      expect(controller.viewport.zoom, closeTo(1.1, 1e-6));
+
+      controller.zoomOut(step: 0.3);
+      expect(controller.viewport.zoom, closeTo(0.8, 1e-6));
+
+      controller.resetZoom();
+      expect(controller.viewport.zoom, 1);
+
+      controller.zoomOut(step: 2, minZoom: 0.25);
+      expect(controller.viewport.zoom, 0.25);
+
+      controller.zoomIn(step: 10, maxZoom: 3);
+      expect(controller.viewport.zoom, 3);
+    });
   });
 }

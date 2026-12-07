@@ -237,6 +237,29 @@ class MiDrawController extends ChangeNotifier {
     viewportController.reset();
   }
 
+  /// Increases zoom by [step] (default `0.1` = 10%) around the viewport center.
+  void zoomIn({
+    double step = 0.1,
+    double minZoom = SceneViewport.minZoom,
+    double maxZoom = SceneViewport.maxZoom,
+  }) {
+    viewportController.zoomIn(step: step, minZoom: minZoom, maxZoom: maxZoom);
+  }
+
+  /// Decreases zoom by [step] (default `0.1` = 10%) around the viewport center.
+  void zoomOut({
+    double step = 0.1,
+    double minZoom = SceneViewport.minZoom,
+    double maxZoom = SceneViewport.maxZoom,
+  }) {
+    viewportController.zoomOut(step: step, minZoom: minZoom, maxZoom: maxZoom);
+  }
+
+  /// Resets zoom to `1.0` (100%) around the viewport center.
+  void resetZoom() {
+    viewportController.resetZoom();
+  }
+
   /// Sets the active editor [tool] and optionally updates [locked].
   ///
   /// In view-only mode, drawing tools and eraser are ignored.

@@ -73,16 +73,62 @@ class MiDrawViewerController extends ChangeNotifier {
     );
   }
 
+  /// Increases zoom by [step] (default `0.1` = 10%) around [focalPoint]
+  /// (defaults to viewport center), clamped to `[minZoom, maxZoom]`.
+  void zoomIn({
+    double step = 0.1,
+    Point2D? focalPoint,
+    double minZoom = SceneViewport.minZoom,
+    double maxZoom = SceneViewport.maxZoom,
+  }) {
+    final rounded = ((_viewport.zoom + step) * 100).round() / 100;
+    final raw = rounded <= _viewport.zoom ? _viewport.zoom + step : rounded;
+    zoomTo(
+      math.min(maxZoom, raw),
+      focalPoint: focalPoint,
+      minZoom: minZoom,
+      maxZoom: maxZoom,
+    );
+  }
+
+  /// Decreases zoom by [step] (default `0.1` = 10%) around [focalPoint]
+  /// (defaults to viewport center), clamped to `[minZoom, maxZoom]`.
+  void zoomOut({
+    double step = 0.1,
+    Point2D? focalPoint,
+    double minZoom = SceneViewport.minZoom,
+    double maxZoom = SceneViewport.maxZoom,
+  }) {
+    final rounded = ((_viewport.zoom - step) * 100).round() / 100;
+    final raw = rounded >= _viewport.zoom ? _viewport.zoom - step : rounded;
+    zoomTo(
+      math.max(minZoom, raw),
+      focalPoint: focalPoint,
+      minZoom: minZoom,
+      maxZoom: maxZoom,
+    );
+  }
+
+  /// Resets zoom to `1.0` (100%) around [focalPoint] (defaults to viewport
+  /// center) without resetting scroll position.
+  void resetZoom({Point2D? focalPoint}) {
+    zoomTo(1, focalPoint: focalPoint);
+  }
+
   /// Pans the viewport by [screenDelta] logical pixels.
   void panBy(Vector2D screenDelta) {
     setViewport(_viewport.panBy(screenDelta));
   }
 
-  void _syncSize(double width, double height) {
+  /// Synchronizes the viewport's logical dimensions without notifying listeners.
+  void syncViewportSize(double width, double height) {
     if (_viewport.width != width || _viewport.height != height) {
       _viewport = _viewport.copyWith(width: width, height: height);
     }
   }
+
+  void _syncSize(double width, double height) =>
+      syncViewportSize(width, height);
 }
 
 /// Read-only interactive viewer for an Excalidraw [Scene] with pan and zoom.

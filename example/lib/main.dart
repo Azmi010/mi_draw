@@ -23,11 +23,16 @@ enum _ExportFormat { png, svg, json }
 
 class _ViewerDemoPageState extends State<ViewerDemoPage> {
   late final MiDrawController _controller;
+  final GlobalKey<MiDrawCanvasState> _canvasKey =
+      GlobalKey<MiDrawCanvasState>();
+  CanvasInteractionPhase _phase = CanvasInteractionPhase.idle;
+  int? _multiPointCount;
 
   @override
   void initState() {
     super.initState();
     _controller = MiDrawController(initialScene: _buildShowcaseScene());
+    _controller.setTool(MiDrawTool.hand);
     _controller.addListener(_onControllerChanged);
     _controller.viewportController.addListener(_onControllerChanged);
   }
@@ -233,7 +238,7 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
         .length;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('mi_draw viewer'),
+        title: const Text('mi_draw editor'),
         actions: [
           IconButton(
             tooltip: 'Buka .excalidraw',
@@ -274,41 +279,240 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
       body: Stack(
         children: [
           Positioned.fill(
-            child: MiDrawViewer(
-              scene: _controller.scene,
-              controller: _controller.viewportController,
-              shapeCache: _controller.shapeCache,
-              imageCache: _controller.imageCache,
-              onViewportChanged: (_) => setState(() {}),
+            child: MiDrawCanvas(
+              key: _canvasKey,
+              controller: _controller,
+              autofocus: true,
+              onPhaseChanged: (phase) {
+                if (mounted && _phase != phase) {
+                  setState(() => _phase = phase);
+                }
+              },
+              onMultiPointChanged: (count) {
+                if (mounted && _multiPointCount != count) {
+                  setState(() => _multiPointCount = count);
+                }
+              },
             ),
           ),
           Positioned(
+            top: 12,
             left: 12,
+            right: 12,
+            child: Center(
+              child: Material(
+                elevation: 3,
+                borderRadius: BorderRadius.circular(12),
+                color: Theme.of(context).colorScheme.surface,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        _ToolButton(
+                          tooltip: 'Hand (Pan)',
+                          icon: Icons.pan_tool_outlined,
+                          selected: _controller.activeTool == MiDrawTool.hand,
+                          onPressed: () => _controller.setTool(MiDrawTool.hand),
+                        ),
+                        _ToolButton(
+                          tooltip: 'Selection',
+                          icon: Icons.near_me_outlined,
+                          selected:
+                              _controller.activeTool == MiDrawTool.selection,
+                          onPressed: () =>
+                              _controller.setTool(MiDrawTool.selection),
+                        ),
+                        _ToolButton(
+                          tooltip: 'Rectangle',
+                          icon: Icons.crop_square,
+                          selected:
+                              _controller.activeTool == MiDrawTool.rectangle,
+                          onPressed: () =>
+                              _controller.setTool(MiDrawTool.rectangle),
+                        ),
+                        _ToolButton(
+                          tooltip: 'Ellipse',
+                          icon: Icons.circle_outlined,
+                          selected:
+                              _controller.activeTool == MiDrawTool.ellipse,
+                          onPressed: () =>
+                              _controller.setTool(MiDrawTool.ellipse),
+                        ),
+                        _ToolButton(
+                          tooltip: 'Diamond',
+                          icon: Icons.diamond_outlined,
+                          selected:
+                              _controller.activeTool == MiDrawTool.diamond,
+                          onPressed: () =>
+                              _controller.setTool(MiDrawTool.diamond),
+                        ),
+                        _ToolButton(
+                          tooltip: 'Line',
+                          icon: Icons.horizontal_rule,
+                          selected: _controller.activeTool == MiDrawTool.line,
+                          onPressed: () => _controller.setTool(MiDrawTool.line),
+                        ),
+                        _ToolButton(
+                          tooltip: 'Arrow',
+                          icon: Icons.arrow_right_alt,
+                          selected: _controller.activeTool == MiDrawTool.arrow,
+                          onPressed: () =>
+                              _controller.setTool(MiDrawTool.arrow),
+                        ),
+                        _ToolButton(
+                          tooltip: 'Freedraw',
+                          icon: Icons.draw_outlined,
+                          selected:
+                              _controller.activeTool == MiDrawTool.freedraw,
+                          onPressed: () =>
+                              _controller.setTool(MiDrawTool.freedraw),
+                        ),
+                        const SizedBox(width: 4),
+                        IconButton(
+                          tooltip: _controller.isToolLocked
+                              ? 'Unlock tool'
+                              : 'Lock tool',
+                          icon: Icon(
+                            _controller.isToolLocked
+                                ? Icons.lock
+                                : Icons.lock_open,
+                            size: 20,
+                          ),
+                          isSelected: _controller.isToolLocked,
+                          onPressed: () => _controller.setToolLocked(
+                            locked: !_controller.isToolLocked,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (_multiPointCount != null)
+            Positioned(
+              top: 68,
+              left: 12,
+              right: 12,
+              child: Center(
+                child: Material(
+                  elevation: 3,
+                  borderRadius: BorderRadius.circular(20),
+                  color: Theme.of(context).colorScheme.secondaryContainer,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 4,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          'Multi-titik: $_multiPointCount titik',
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                        const SizedBox(width: 8),
+                        TextButton.icon(
+                          onPressed: () =>
+                              _canvasKey.currentState?.finishDrawing(),
+                          icon: const Icon(Icons.check, size: 16),
+                          label: const Text('Selesai'),
+                        ),
+                        IconButton(
+                          tooltip: 'Batal',
+                          icon: const Icon(Icons.close, size: 18),
+                          onPressed: () =>
+                              _canvasKey.currentState?.cancelDrawing(),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            left: 12,
+            right: 12,
             bottom: 12,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: Colors.black.withValues(alpha: 0.7),
-                borderRadius: BorderRadius.circular(8),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 6,
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.bottomLeft,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.7),
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        child: Text(
+                          'tool: ${_controller.activeTool.name}  '
+                          'phase: ${_phase.name}  '
+                          'zoom: ${(_controller.viewport.zoom * 100).round()}%  '
+                          'scroll: (${_controller.viewport.scrollX.toStringAsFixed(0)}, '
+                          '${_controller.viewport.scrollY.toStringAsFixed(0)})  '
+                          'elements: $activeCount',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
-                child: Text(
-                  'zoom: ${(_controller.viewport.zoom * 100).round()}%  '
-                  'scroll: (${_controller.viewport.scrollX.toStringAsFixed(0)}, '
-                  '${_controller.viewport.scrollY.toStringAsFixed(0)})  '
-                  'elements: $activeCount',
-                  style: const TextStyle(color: Colors.white, fontSize: 12),
+                const SizedBox(width: 8),
+                MiDrawZoomControls(
+                  controller: _controller,
+                  showFitToContent: false,
                 ),
-              ),
+              ],
             ),
           ),
         ],
       ),
     );
   }
+}
+
+class _ToolButton extends StatelessWidget {
+  const _ToolButton({
+    required this.tooltip,
+    required this.icon,
+    required this.selected,
+    required this.onPressed,
+  });
+
+  final String tooltip;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: tooltip,
+    icon: Icon(icon, size: 20),
+    isSelected: selected,
+    style: selected
+        ? IconButton.styleFrom(
+            backgroundColor: Theme.of(context).colorScheme.primaryContainer,
+            foregroundColor: Theme.of(context).colorScheme.onPrimaryContainer,
+          )
+        : null,
+    onPressed: onPressed,
+  );
 }
 
 Scene _buildShowcaseScene() => Scene(

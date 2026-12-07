@@ -1,5 +1,6 @@
 export 'freehand/freehand.dart';
 export 'geometry/geometry.dart';
+export 'hit_test/hit_test.dart';
 export 'math/math.dart';
 export 'model/app_state.dart';
 export 'model/binary_files.dart';

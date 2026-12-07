@@ -1,3 +1,4 @@
+export 'editor.dart';
 export 'render.dart';
 export 'src/core/core.dart';
 

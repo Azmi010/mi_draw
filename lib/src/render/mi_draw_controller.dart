@@ -5,6 +5,8 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/geometry/bounds.dart';
+import '../core/geometry/element_resize.dart';
+import '../core/geometry/element_rotate.dart';
 import '../core/geometry/viewport.dart';
 import '../core/hit_test/hit_test.dart';
 import '../core/model/app_state.dart';
@@ -629,6 +631,139 @@ class MiDrawController extends ChangeNotifier {
             }
             results.add(mutated);
             return mutated;
+          }()
+        else
+          element,
+    ];
+
+    if (changed) {
+      _scene = _scene.copyWith(elements: nextElements);
+      notifyListeners();
+    }
+    return List<ExcalidrawElement>.unmodifiable(results);
+  }
+
+  /// Translates all unlocked, active elements matching [elementIds] by
+  /// ([dx], [dy]) in scene coordinates.
+  ///
+  /// Locked or soft-deleted elements are left unchanged. When [bumpVersion] is
+  /// `true` (the default), increments `version`, mints a new `versionNonce`,
+  /// and updates `updated` on each moved element.
+  List<ExcalidrawElement> moveElements(
+    Iterable<String> elementIds, {
+    required double dx,
+    required double dy,
+    bool bumpVersion = true,
+  }) => updateElements(
+    elementIds,
+    (element) => element.locked || element.isDeleted
+        ? element
+        : translateElement(element, dx: dx, dy: dy),
+    bumpVersion: bumpVersion,
+  );
+
+  /// Translates all unlocked [selectedElements] by ([dx], [dy]) in scene
+  /// coordinates.
+  List<ExcalidrawElement> moveSelectedElements({
+    required double dx,
+    required double dy,
+    bool bumpVersion = true,
+  }) => moveElements(
+    _editorState.selectedElementIds,
+    dx: dx,
+    dy: dy,
+    bumpVersion: bumpVersion,
+  );
+
+  /// Resizes all unlocked [selectedElements] by dragging [handle] from
+  /// [startPointer] to [currentPointer] in scene coordinates.
+  List<ExcalidrawElement> resizeSelectedElements({
+    required TransformHandleType handle,
+    required Point2D startPointer,
+    required Point2D currentPointer,
+    bool keepAspectRatio = false,
+    bool fromCenter = false,
+    bool bumpVersion = true,
+  }) {
+    final initial = selectedElements;
+    if (initial.isEmpty || !isResizeHandle(handle)) {
+      return const <ExcalidrawElement>[];
+    }
+    final resized = resizeElements(
+      initial,
+      handle: handle,
+      startPointer: startPointer,
+      currentPointer: currentPointer,
+      keepAspectRatio: keepAspectRatio,
+      fromCenter: fromCenter,
+    );
+    final byId = <String, ExcalidrawElement>{
+      for (final element in resized) element.id: element,
+    };
+    return updateElements(
+      byId.keys,
+      (current) => byId[current.id] ?? current,
+      bumpVersion: bumpVersion,
+    );
+  }
+
+  /// Invalidates cached [ShapeCache] paths for [elementIds].
+  void invalidateShapeCache(Iterable<String> elementIds) {
+    for (final id in elementIds) {
+      shapeCache.invalidateElement(id);
+    }
+  }
+
+  /// Rotates all unlocked [selectedElements] around their selection center
+  /// by the pointer gesture from [startPointer] to [currentPointer].
+  List<ExcalidrawElement> rotateSelectedElements({
+    required Point2D startPointer,
+    required Point2D currentPointer,
+    bool snapAngle = false,
+    bool bumpVersion = true,
+  }) {
+    final initial = selectedElements;
+    if (initial.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+    final rotated = rotateElements(
+      initial,
+      startPointer: startPointer,
+      currentPointer: currentPointer,
+      snapAngle: snapAngle,
+    );
+    final byId = <String, ExcalidrawElement>{
+      for (final element in rotated) element.id: element,
+    };
+    return updateElements(
+      byId.keys,
+      (current) => byId[current.id] ?? current,
+      bumpVersion: bumpVersion,
+    );
+  }
+
+  /// Increments `version`, mints a new `versionNonce`, and updates `updated`
+  /// on all active elements matching [elementIds] in a single batch.
+  List<ExcalidrawElement> bumpElementsVersion(Iterable<String> elementIds) {
+    final targetIds = elementIds.toSet();
+    if (targetIds.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+
+    var changed = false;
+    final results = <ExcalidrawElement>[];
+    final nextElements = <ExcalidrawElement>[
+      for (final element in _scene.elements)
+        if (targetIds.contains(element.id) && !element.isDeleted)
+          () {
+            final bumped = bumpElementVersion(
+              element,
+              random: _random,
+              now: _clock,
+            );
+            changed = true;
+            results.add(bumped);
+            return bumped;
           }()
         else
           element,

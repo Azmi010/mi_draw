@@ -63,6 +63,11 @@ class ShapeCache {
     return path;
   }
 
+  /// Removes all cached entries for [elementId].
+  void invalidateElement(String elementId) {
+    _entries.removeWhere((key, _) => key.$1 == elementId);
+  }
+
   /// Removes all cached paths.
   void clear() => _entries.clear();
 }

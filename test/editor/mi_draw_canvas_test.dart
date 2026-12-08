@@ -725,4 +725,669 @@ void main() {
       expect(canvasKey.currentState!.activeTransformHandle, isNull);
     });
   });
+
+  group('MiDrawCanvas move (T2.13)', () {
+    testWidgets('drags single unselected element and bumps version on end', (
+      tester,
+    ) async {
+      final rect = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 50,
+        y: 60,
+        width: 100,
+        height: 80,
+        backgroundColor: '#a5d8ff',
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[rect]),
+        random: math.Random(1),
+        clock: () => 5000,
+      );
+      addTearDown(controller.dispose);
+      controller.setTool(MiDrawTool.selection);
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      final drag = await tester.startGesture(
+        const Offset(100, 100),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(const Offset(145, 130));
+      await tester.pump();
+
+      expect(controller.selectedElementIds, <String>{'r1'});
+      final during = controller.getElementById('r1')!;
+      expect(during.x, closeTo(95, 1e-6));
+      expect(during.y, closeTo(90, 1e-6));
+      expect(during.version, 1);
+
+      await drag.up();
+      await tester.pump();
+
+      final committed = controller.getElementById('r1')!;
+      expect(committed.x, closeTo(95, 1e-6));
+      expect(committed.y, closeTo(90, 1e-6));
+      expect(committed.version, 2);
+      expect(committed.updated, 5000);
+    });
+
+    testWidgets('moves multi-selection together and skips locked elements', (
+      tester,
+    ) async {
+      final r1 = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 40,
+        y: 40,
+        width: 60,
+        height: 60,
+        backgroundColor: '#a5d8ff',
+      );
+      final r2 = ExcalidrawEllipseElement(
+        id: 'r2',
+        x: 140,
+        y: 60,
+        width: 60,
+        height: 60,
+        backgroundColor: '#ffc9c9',
+      );
+      final rLocked = ExcalidrawRectangleElement(
+        id: 'locked',
+        x: 240,
+        y: 40,
+        width: 50,
+        height: 50,
+        backgroundColor: '#d0bfff',
+        locked: true,
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[r1, r2, rLocked]),
+      );
+      addTearDown(controller.dispose);
+      controller
+        ..setTool(MiDrawTool.selection)
+        ..selectElements(const <String>['r1', 'r2', 'locked']);
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      // Drag on r1 -> r1 and r2 move, locked stays, multi-selection preserved.
+      final drag = await tester.startGesture(
+        const Offset(70, 70),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(const Offset(120, 100));
+      await drag.up();
+      await tester.pump();
+
+      expect(controller.selectedElementIds, <String>{'r1', 'r2', 'locked'});
+      expect(controller.getElementById('r1')!.x, closeTo(90, 1e-6));
+      expect(controller.getElementById('r1')!.y, closeTo(70, 1e-6));
+      expect(controller.getElementById('r1')!.version, 2);
+      expect(controller.getElementById('r2')!.x, closeTo(190, 1e-6));
+      expect(controller.getElementById('r2')!.y, closeTo(90, 1e-6));
+      expect(controller.getElementById('r2')!.version, 2);
+      expect(controller.getElementById('locked')!.x, 240);
+      expect(controller.getElementById('locked')!.y, 40);
+      expect(controller.getElementById('locked')!.version, 1);
+    });
+
+    testWidgets(
+      'respects 4px screen drag threshold and narrows multi-select on micro-drag',
+      (tester) async {
+        final r1 = ExcalidrawRectangleElement(
+          id: 'r1',
+          x: 40,
+          y: 40,
+          width: 60,
+          height: 60,
+          backgroundColor: '#a5d8ff',
+        );
+        final r2 = ExcalidrawRectangleElement(
+          id: 'r2',
+          x: 140,
+          y: 40,
+          width: 60,
+          height: 60,
+          backgroundColor: '#ffc9c9',
+        );
+        final controller = MiDrawController(
+          initialScene: Scene(elements: <ExcalidrawElement>[r1, r2]),
+        );
+        addTearDown(controller.dispose);
+        controller
+          ..setTool(MiDrawTool.selection)
+          ..selectElements(const <String>['r1', 'r2']);
+
+        await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+        // Move 3px (<= 4px threshold) -> should NOT move, should narrow to r1.
+        final microDrag = await tester.startGesture(
+          const Offset(70, 70),
+          kind: PointerDeviceKind.mouse,
+        );
+        await microDrag.moveTo(const Offset(73, 70));
+        await tester.pump();
+
+        expect(controller.getElementById('r1')!.x, 40);
+        expect(controller.getElementById('r2')!.x, 140);
+
+        await microDrag.up();
+        await tester.pump();
+
+        expect(controller.selectedElementIds, <String>{'r1'});
+        expect(controller.getElementById('r1')!.x, 40);
+        expect(controller.getElementById('r1')!.version, 1);
+      },
+    );
+
+    testWidgets('drag threshold scales with viewport zoom', (tester) async {
+      final rect = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 50,
+        y: 50,
+        width: 80,
+        height: 80,
+        backgroundColor: '#b2f2bb',
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[rect]),
+        initialViewport: const SceneViewport(zoom: 2),
+      );
+      addTearDown(controller.dispose);
+      controller
+        ..setTool(MiDrawTool.selection)
+        ..selectElement('r1');
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      // At zoom 2.0, scene (90, 90) is at screen (180, 180).
+      // Move 6 screen px (3 scene px) -> exceeds 4 screen px threshold!
+      final drag = await tester.startGesture(
+        const Offset(180, 180),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(const Offset(186, 180));
+      await drag.up();
+      await tester.pump();
+
+      expect(controller.getElementById('r1')!.x, closeTo(53, 1e-6));
+      expect(controller.getElementById('r1')!.version, 2);
+    });
+
+    testWidgets('pinch mid-drag cancels move and restores initial position', (
+      tester,
+    ) async {
+      final rect = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 100,
+        y: 100,
+        width: 100,
+        height: 80,
+        backgroundColor: '#a5d8ff',
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[rect]),
+      );
+      addTearDown(controller.dispose);
+      controller
+        ..setTool(MiDrawTool.selection)
+        ..selectElement('r1');
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      final f1 = await tester.startGesture(const Offset(150, 140), pointer: 1);
+      await tester.pump(const Duration(milliseconds: 70));
+      await f1.moveTo(const Offset(190, 170));
+      await tester.pump();
+
+      expect(controller.getElementById('r1')!.x, closeTo(140, 1e-6));
+
+      // Second finger triggers pinchZoomPan -> cancels move and restores (100, 100).
+      final f2 = await tester.startGesture(const Offset(260, 140), pointer: 2);
+      await f1.moveBy(const Offset(-15, 0));
+      await f2.moveBy(const Offset(15, 0));
+      await f1.up();
+      await f2.up();
+      await tester.pump();
+
+      expect(controller.getElementById('r1')!.x, 100);
+      expect(controller.getElementById('r1')!.y, 100);
+      expect(controller.getElementById('r1')!.version, 1);
+    });
+  });
+
+  group('MiDrawCanvas shape resize (T2.14)', () {
+    testWidgets('drags SE handle to resize shape and bumps version on end', (
+      tester,
+    ) async {
+      final rect = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 100,
+        y: 100,
+        width: 120,
+        height: 80,
+        backgroundColor: '#a5d8ff',
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[rect]),
+        clock: () => 7000,
+      );
+      addTearDown(controller.dispose);
+      controller
+        ..setTool(MiDrawTool.selection)
+        ..selectElement('r1');
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      // SE handle is at (224, 184) (with 4px padding at zoom 1).
+      final drag = await tester.startGesture(
+        const Offset(224, 184),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(const Offset(264, 214));
+      await tester.pump();
+
+      final during = controller.getElementById('r1')!;
+      expect(during.width, closeTo(160, 1e-6));
+      expect(during.height, closeTo(110, 1e-6));
+      expect(during.version, 1);
+
+      await drag.up();
+      await tester.pump();
+
+      final committed = controller.getElementById('r1')!;
+      expect(committed.width, closeTo(160, 1e-6));
+      expect(committed.height, closeTo(110, 1e-6));
+      expect(committed.version, 2);
+      expect(committed.updated, 7000);
+    });
+
+    testWidgets('Shift constrains aspect ratio and Alt resizes from center', (
+      tester,
+    ) async {
+      final rect = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 100,
+        y: 100,
+        width: 120,
+        height: 60,
+        backgroundColor: '#ffc9c9',
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[rect]),
+      );
+      addTearDown(controller.dispose);
+      controller
+        ..setTool(MiDrawTool.selection)
+        ..selectElement('r1');
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+
+      final drag = await tester.startGesture(
+        const Offset(224, 164),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(const Offset(254, 174));
+      await drag.up();
+      await tester.pump();
+
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+
+      final resized = controller.getElementById('r1')!;
+      // Center stays at (160, 130); 2:1 aspect ratio preserved.
+      expect(resized.x + resized.width / 2, closeTo(160, 1e-6));
+      expect(resized.y + resized.height / 2, closeTo(130, 1e-6));
+      expect(resized.width / resized.height, closeTo(2, 1e-6));
+      expect(resized.width, closeTo(180, 1e-6));
+      expect(resized.height, closeTo(90, 1e-6));
+    });
+
+    testWidgets('pinch mid-resize cancels and restores initial bounds', (
+      tester,
+    ) async {
+      final rect = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 100,
+        y: 100,
+        width: 100,
+        height: 80,
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[rect]),
+      );
+      addTearDown(controller.dispose);
+      controller
+        ..setTool(MiDrawTool.selection)
+        ..selectElement('r1');
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      // Touch SE handle at (204, 184).
+      final f1 = await tester.startGesture(const Offset(204, 184), pointer: 1);
+      await tester.pump(const Duration(milliseconds: 70));
+      await f1.moveTo(const Offset(244, 214));
+      await tester.pump();
+
+      expect(controller.getElementById('r1')!.width, closeTo(140, 1e-6));
+
+      final f2 = await tester.startGesture(const Offset(280, 184), pointer: 2);
+      await f1.moveBy(const Offset(-15, 0));
+      await f2.moveBy(const Offset(15, 0));
+      await f1.up();
+      await f2.up();
+      await tester.pump();
+
+      final restored = controller.getElementById('r1')!;
+      expect(restored.x, 100);
+      expect(restored.y, 100);
+      expect(restored.width, 100);
+      expect(restored.height, 80);
+      expect(restored.version, 1);
+    });
+
+    testWidgets(
+      'updates mouse cursor when hovering handles, rotated shapes, and elements',
+      (tester) async {
+        final rect = ExcalidrawRectangleElement(
+          id: 'r1',
+          x: 100,
+          y: 100,
+          width: 120,
+          height: 80,
+          backgroundColor: '#a5d8ff',
+        );
+        final controller = MiDrawController(
+          initialScene: Scene(elements: <ExcalidrawElement>[rect]),
+        );
+        addTearDown(controller.dispose);
+        controller
+          ..setTool(MiDrawTool.selection)
+          ..selectElement('r1');
+
+        await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        await mouse.addPointer(location: const Offset(10, 10));
+        await tester.pump();
+
+        MouseCursor currentCursor() => tester
+            .widget<MouseRegion>(
+              find
+                  .descendant(
+                    of: find.byType(MiDrawCanvas),
+                    matching: find.byType(MouseRegion),
+                  )
+                  .first,
+            )
+            .cursor;
+
+        // Empty space -> defer.
+        expect(currentCursor(), MouseCursor.defer);
+
+        // Inside unlocked element -> move.
+        await mouse.moveTo(const Offset(160, 140));
+        await tester.pump();
+        expect(currentCursor(), SystemMouseCursors.move);
+
+        // SE corner handle at (224, 184) -> resizeUpLeftDownRight.
+        await mouse.moveTo(const Offset(224, 184));
+        await tester.pump();
+        expect(currentCursor(), SystemMouseCursors.resizeUpLeftDownRight);
+
+        // E edge handle at (224, 140) -> resizeLeftRight.
+        await mouse.moveTo(const Offset(224, 140));
+        await tester.pump();
+        expect(currentCursor(), SystemMouseCursors.resizeLeftRight);
+
+        // N edge handle at (160, 96) -> resizeUpDown.
+        await mouse.moveTo(const Offset(160, 96));
+        await tester.pump();
+        expect(currentCursor(), SystemMouseCursors.resizeUpDown);
+
+        // Rotation handle at (160, 74) -> grab.
+        await mouse.moveTo(const Offset(160, 74));
+        await tester.pump();
+        expect(currentCursor(), SystemMouseCursors.grab);
+
+        // Rotate element by 90 degrees -> N handle moves to (204, 140) and
+        // becomes horizontal (resizeLeftRight).
+        controller.updateElement(
+          'r1',
+          (current) => current.copyWithGeometry(angle: math.pi / 2),
+        );
+        await tester.pump();
+        await mouse.moveTo(const Offset(204, 140));
+        await tester.pump();
+        expect(currentCursor(), SystemMouseCursors.resizeLeftRight);
+
+        await mouse.removePointer();
+      },
+    );
+  });
+
+  group('MiDrawCanvas linear, freedraw, and text resize (T2.15)', () {
+    testWidgets('drags SE handle to resize arrow, freedraw, and text', (
+      tester,
+    ) async {
+      final arrow = ExcalidrawArrowElement(
+        id: 'a1',
+        x: 50,
+        y: 50,
+        width: 100,
+        height: 60,
+        points: const <Point2D>[Point2D(0, 0), Point2D(100, 60)],
+      );
+      final freedraw = ExcalidrawFreedrawElement(
+        id: 'f1',
+        x: 50,
+        y: 150,
+        width: 80,
+        height: 40,
+        points: const <Point2D>[
+          Point2D(0, 0),
+          Point2D(40, 20),
+          Point2D(80, 40),
+        ],
+        pressures: const <double>[0.3, 0.6, 0.9],
+      );
+      final text = ExcalidrawTextElement(
+        id: 't1',
+        x: 200,
+        y: 50,
+        width: 100,
+        height: 25,
+        text: 'Sample',
+        fontSize: 20,
+      );
+
+      final controller = MiDrawController(
+        initialScene: Scene(
+          elements: <ExcalidrawElement>[arrow, freedraw, text],
+        ),
+      );
+      addTearDown(controller.dispose);
+      controller.setTool(MiDrawTool.selection);
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      // 1. Resize arrow via SE handle at (154, 114).
+      controller.selectElement('a1');
+      await tester.pump();
+      final arrowDrag = await tester.startGesture(
+        const Offset(154, 114),
+        kind: PointerDeviceKind.mouse,
+      );
+      await arrowDrag.moveTo(const Offset(204, 144));
+      await arrowDrag.up();
+      await tester.pump();
+
+      final resizedArrow =
+          controller.getElementById('a1')! as ExcalidrawArrowElement;
+      expect(resizedArrow.width, closeTo(150, 1e-6));
+      expect(resizedArrow.height, closeTo(90, 1e-6));
+      expect(resizedArrow.points.last.x, closeTo(150, 1e-6));
+      expect(resizedArrow.points.last.y, closeTo(90, 1e-6));
+      expect(resizedArrow.version, 2);
+
+      // 2. Resize freedraw via SE handle at (134, 194).
+      controller.selectElement('f1');
+      await tester.pump();
+      final freedrawDrag = await tester.startGesture(
+        const Offset(134, 194),
+        kind: PointerDeviceKind.mouse,
+      );
+      await freedrawDrag.moveTo(const Offset(214, 234));
+      await freedrawDrag.up();
+      await tester.pump();
+
+      final resizedFreedraw =
+          controller.getElementById('f1')! as ExcalidrawFreedrawElement;
+      expect(resizedFreedraw.width, closeTo(160, 1e-6));
+      expect(resizedFreedraw.height, closeTo(80, 1e-6));
+      expect(resizedFreedraw.pressures, const <double>[0.3, 0.6, 0.9]);
+      expect(resizedFreedraw.version, 2);
+
+      // 3. Resize text via SE corner -> scales fontSize; then E edge -> width.
+      controller.selectElement('t1');
+      await tester.pump();
+      final textCorner = await tester.startGesture(
+        const Offset(304, 79),
+        kind: PointerDeviceKind.mouse,
+      );
+      await textCorner.moveTo(const Offset(404, 104));
+      await textCorner.up();
+      await tester.pump();
+
+      final scaledText =
+          controller.getElementById('t1')! as ExcalidrawTextElement;
+      expect(scaledText.fontSize, closeTo(40, 1e-6));
+      expect(scaledText.width, closeTo(200, 1e-6));
+      expect(scaledText.autoResize, isTrue);
+
+      // Now E handle is at (404, 75).
+      final textEdge = await tester.startGesture(
+        const Offset(404, 75),
+        kind: PointerDeviceKind.mouse,
+      );
+      await textEdge.moveTo(const Offset(454, 75));
+      await textEdge.up();
+      await tester.pump();
+
+      final wrappedText =
+          controller.getElementById('t1')! as ExcalidrawTextElement;
+      expect(wrappedText.width, closeTo(250, 1e-6));
+      expect(wrappedText.fontSize, closeTo(40, 1e-6));
+      expect(wrappedText.autoResize, isFalse);
+    });
+  });
+
+  group('MiDrawCanvas rotation (T2.16)', () {
+    testWidgets('drags rotation handle, snaps with Shift, and bumps version', (
+      tester,
+    ) async {
+      final rect = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 100,
+        y: 100,
+        width: 120,
+        height: 80,
+        backgroundColor: '#a5d8ff',
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[rect]),
+        clock: () => 8000,
+      );
+      addTearDown(controller.dispose);
+      controller
+        ..setTool(MiDrawTool.selection)
+        ..selectElement('r1');
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      // Center is (160, 140). Rotation handle is at (160, 74).
+      // Dragging to (226, 140) is +90 degrees (+pi/2).
+      final drag = await tester.startGesture(
+        const Offset(160, 74),
+        kind: PointerDeviceKind.mouse,
+      );
+      await drag.moveTo(const Offset(226, 140));
+      await tester.pump();
+
+      final during = controller.getElementById('r1')!;
+      expect(during.angle, closeTo(math.pi / 2, 1e-6));
+      expect(during.version, 1);
+
+      await drag.up();
+      await tester.pump();
+
+      final committed = controller.getElementById('r1')!;
+      expect(committed.angle, closeTo(math.pi / 2, 1e-6));
+      expect(committed.version, 2);
+      expect(committed.updated, 8000);
+
+      // Hold Shift and drag slightly off 90 deg -> snaps to 90 deg (pi/2) or
+      // 105 deg depending on threshold. At +10 deg from rotated top (226, 140)
+      // relative to center (160, 140), raw angle is 100 deg -> snaps to 105 deg.
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      final rot2 = await tester.startGesture(
+        const Offset(226, 140),
+        kind: PointerDeviceKind.mouse,
+      );
+      const rad10 = 10 * math.pi / 180;
+      await rot2.moveTo(
+        Offset(160 + 66 * math.cos(rad10), 140 + 66 * math.sin(rad10)),
+      );
+      await rot2.up();
+      await tester.pump();
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+
+      expect(
+        controller.getElementById('r1')!.angle,
+        closeTo(105 * math.pi / 180, 1e-6),
+      );
+    });
+
+    testWidgets('pinch mid-rotation cancels and restores initial angle', (
+      tester,
+    ) async {
+      final rect = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 100,
+        y: 100,
+        width: 120,
+        height: 80,
+      );
+      final controller = MiDrawController(
+        initialScene: Scene(elements: <ExcalidrawElement>[rect]),
+      );
+      addTearDown(controller.dispose);
+      controller
+        ..setTool(MiDrawTool.selection)
+        ..selectElement('r1');
+
+      await tester.pumpWidget(_buildCanvasApp(controller: controller));
+
+      final f1 = await tester.startGesture(const Offset(160, 74), pointer: 1);
+      await tester.pump(const Duration(milliseconds: 70));
+      await f1.moveTo(const Offset(226, 140));
+      await tester.pump();
+      expect(
+        controller.getElementById('r1')!.angle,
+        closeTo(math.pi / 2, 1e-6),
+      );
+
+      final f2 = await tester.startGesture(const Offset(280, 140), pointer: 2);
+      await f1.moveBy(const Offset(-15, 0));
+      await f2.moveBy(const Offset(15, 0));
+      await f1.up();
+      await f2.up();
+      await tester.pump();
+
+      expect(controller.getElementById('r1')!.angle, 0);
+      expect(controller.getElementById('r1')!.version, 1);
+    });
+  });
 }

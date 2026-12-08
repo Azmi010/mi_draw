@@ -452,5 +452,187 @@ void main() {
       controller.zoomIn(step: 10, maxZoom: 3);
       expect(controller.viewport.zoom, 3);
     });
+
+    test('moveSelectedElements translates unlocked active elements', () {
+      var now = 2000;
+      final controller = MiDrawController(
+        random: _SteppedRandom(),
+        clock: () => now += 10,
+        initialScene: Scene(
+          elements: <ExcalidrawElement>[
+            ExcalidrawRectangleElement(
+              id: 'r1',
+              x: 10,
+              y: 20,
+              width: 50,
+              height: 40,
+            ),
+            ExcalidrawEllipseElement(
+              id: 'e1',
+              x: 100,
+              y: 120,
+              width: 60,
+              height: 60,
+            ),
+            ExcalidrawRectangleElement(
+              id: 'locked',
+              x: 200,
+              y: 200,
+              width: 40,
+              height: 40,
+              locked: true,
+            ),
+          ],
+        ),
+      );
+      addTearDown(controller.dispose);
+
+      controller.selectElements(const <String>['r1', 'e1', 'locked']);
+      final moved = controller.moveSelectedElements(dx: 25, dy: -10);
+      expect(moved, hasLength(3));
+
+      expect(controller.getElementById('r1')!.x, 35);
+      expect(controller.getElementById('r1')!.y, 10);
+      expect(controller.getElementById('r1')!.version, 2);
+
+      expect(controller.getElementById('e1')!.x, 125);
+      expect(controller.getElementById('e1')!.y, 110);
+      expect(controller.getElementById('e1')!.version, 2);
+
+      expect(controller.getElementById('locked')!.x, 200);
+      expect(controller.getElementById('locked')!.y, 200);
+      expect(controller.getElementById('locked')!.version, 1);
+
+      controller.bumpElementsVersion(const <String>['r1']);
+      expect(controller.getElementById('r1')!.version, 3);
+    });
+
+    test(
+      'resizeSelectedElements resizes unlocked shapes and bumps version',
+      () {
+        final controller = MiDrawController(
+          initialScene: Scene(
+            elements: <ExcalidrawElement>[
+              ExcalidrawRectangleElement(
+                id: 'r1',
+                x: 20,
+                y: 30,
+                width: 100,
+                height: 50,
+              ),
+            ],
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        controller.selectElement('r1');
+        final resized = controller.resizeSelectedElements(
+          handle: TransformHandleType.se,
+          startPointer: const Point2D(120, 80),
+          currentPointer: const Point2D(160, 90),
+          keepAspectRatio: true,
+        );
+        expect(resized, hasLength(1));
+        final r1 = controller.getElementById('r1')!;
+        expect(r1.width, closeTo(140, 1e-6));
+        expect(r1.height, closeTo(70, 1e-6));
+        expect(r1.version, 2);
+      },
+    );
+
+    test(
+      'resizeSelectedElements resizes unlocked shapes and bumps version',
+      () {
+        final controller = MiDrawController(
+          initialScene: Scene(
+            elements: <ExcalidrawElement>[
+              ExcalidrawRectangleElement(
+                id: 'r1',
+                x: 20,
+                y: 30,
+                width: 100,
+                height: 50,
+              ),
+            ],
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        controller.selectElement('r1');
+        final resized = controller.resizeSelectedElements(
+          handle: TransformHandleType.se,
+          startPointer: const Point2D(120, 80),
+          currentPointer: const Point2D(160, 90),
+          keepAspectRatio: true,
+        );
+        expect(resized, hasLength(1));
+        final r1 = controller.getElementById('r1')!;
+        expect(r1.width, closeTo(140, 1e-6));
+        expect(r1.height, closeTo(70, 1e-6));
+        expect(r1.version, 2);
+      },
+    );
+
+    test(
+      'rotateSelectedElements rotates unlocked elements and bumps version',
+      () {
+        final controller = MiDrawController(
+          initialScene: Scene(
+            elements: <ExcalidrawElement>[
+              ExcalidrawRectangleElement(
+                id: 'r1',
+                x: 100,
+                y: 100,
+                width: 100,
+                height: 60,
+              ),
+            ],
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        controller.selectElement('r1');
+        final rotated = controller.rotateSelectedElements(
+          startPointer: const Point2D(150, 74),
+          currentPointer: const Point2D(206, 130),
+          snapAngle: true,
+        );
+        expect(rotated, hasLength(1));
+        final r1 = controller.getElementById('r1')!;
+        expect(r1.angle, closeTo(math.pi / 2, 1e-6));
+        expect(r1.version, 2);
+      },
+    );
+
+    test(
+      'rotateSelectedElements rotates unlocked elements and bumps version',
+      () {
+        final controller = MiDrawController(
+          initialScene: Scene(
+            elements: <ExcalidrawElement>[
+              ExcalidrawRectangleElement(
+                id: 'r1',
+                x: 100,
+                y: 100,
+                width: 100,
+                height: 60,
+              ),
+            ],
+          ),
+        );
+        addTearDown(controller.dispose);
+
+        controller.selectElement('r1');
+        final rotated = controller.rotateSelectedElements(
+          startPointer: const Point2D(150, 74),
+          currentPointer: const Point2D(206, 130),
+          snapAngle: true,
+        );
+        expect(rotated, hasLength(1));
+        final r1 = controller.getElementById('r1')!;
+        expect(r1.angle, closeTo(math.pi / 2, 1e-6));
+        expect(r1.version, 2);
+      },
+    );
   });
 }

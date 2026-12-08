@@ -6,6 +6,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/geometry/bounds.dart';
 import '../core/geometry/element_bounds.dart';
+import '../core/geometry/element_resize.dart';
+import '../core/geometry/element_rotate.dart';
 import '../core/geometry/viewport.dart';
 import '../core/hit_test/hit_test.dart';
 import '../core/model/editor_state.dart';
@@ -84,6 +86,8 @@ class MiDrawCanvas extends StatefulWidget {
 /// State for [MiDrawCanvas], exposing [finishDrawing] and [cancelDrawing] for
 /// explicit completion of multi-point line/arrow sessions.
 class MiDrawCanvasState extends State<MiDrawCanvas> {
+  static const double _dragThresholdPx = 4;
+
   late ShapeDrawingSession _shapeSession;
   late LinearDrawingSession _linearSession;
   late FreedrawDrawingSession _freedrawSession;
@@ -98,6 +102,15 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   Bounds? _marqueeBounds;
   Set<String> _marqueeBaseSelection = const <String>{};
   TransformHandleType? _activeHandle;
+  Map<String, ExcalidrawElement>? _moveInitialElements;
+  bool _didMoveElements = false;
+  List<ExcalidrawElement>? _resizeInitialElements;
+  bool _didResizeElements = false;
+  List<ExcalidrawElement>? _rotateInitialElements;
+  bool _didRotateElements = false;
+  TransformHandleType? _hoveredHandle;
+  double _hoveredSelectionAngle = 0;
+  bool _isHoveringElement = false;
 
   /// Currently grabbed transform handle, if any.
   TransformHandleType? get activeTransformHandle => _activeHandle;
@@ -214,6 +227,12 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       _previewElement = null;
       _notifyMultiPoint(null);
     }
+    if (widget.controller.viewModeEnabled ||
+        widget.controller.activeTool != MiDrawTool.selection) {
+      _hoveredHandle = null;
+      _hoveredSelectionAngle = 0;
+      _isHoveringElement = false;
+    }
     setState(() {});
   }
 
@@ -273,6 +292,12 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     _pendingNarrowSelectionId = null;
     _isMarqueeCandidate = false;
     _marqueeBounds = null;
+    _moveInitialElements = null;
+    _didMoveElements = false;
+    _resizeInitialElements = null;
+    _didResizeElements = false;
+    _rotateInitialElements = null;
+    _didRotateElements = false;
 
     final selected = widget.controller.selectedElements;
     if (selected.isNotEmpty) {
@@ -291,6 +316,17 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
           hitRadiusPx: hitRadius,
         );
         if (handle != null) {
+          if (selected.any((e) => !e.locked)) {
+            if (isResizeHandle(handle)) {
+              _resizeInitialElements = List<ExcalidrawElement>.unmodifiable(
+                selected,
+              );
+            } else {
+              _rotateInitialElements = List<ExcalidrawElement>.unmodifiable(
+                selected,
+              );
+            }
+          }
           setState(() {
             _activeHandle = handle;
           });
@@ -308,6 +344,9 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     if (shift) {
       if (hit != null) {
         widget.controller.toggleElementSelection(hit.id);
+        if (widget.controller.isSelected(hit.id)) {
+          _captureMoveInitialElements();
+        }
       } else {
         _isMarqueeCandidate = true;
       }
@@ -326,6 +365,39 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       }
     } else {
       widget.controller.selectElement(hit.id);
+    }
+    _captureMoveInitialElements();
+  }
+
+  void _captureMoveInitialElements() {
+    final movable = <String, ExcalidrawElement>{
+      for (final element in widget.controller.selectedElements)
+        if (!element.locked) element.id: element,
+    };
+    if (movable.isNotEmpty) {
+      _moveInitialElements = movable;
+    }
+  }
+
+  void _resetSelectionGestureState() {
+    final hadMarquee = _marqueeBounds != null;
+    final hadHandle = _activeHandle != null;
+    _selectionPointerStart = null;
+    _selectionDidDrag = false;
+    _pendingNarrowSelectionId = null;
+    _isMarqueeCandidate = false;
+    _marqueeBaseSelection = const <String>{};
+    _moveInitialElements = null;
+    _didMoveElements = false;
+    _resizeInitialElements = null;
+    _didResizeElements = false;
+    _rotateInitialElements = null;
+    _didRotateElements = false;
+    if (hadMarquee || hadHandle) {
+      setState(() {
+        _marqueeBounds = null;
+        _activeHandle = null;
+      });
     }
   }
 
@@ -375,10 +447,55 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       final dy =
           (scenePt.y - _selectionPointerStart!.y) *
           widget.controller.viewport.zoom;
-      if (dx * dx + dy * dy > 16.0) {
+      if (dx * dx + dy * dy > _dragThresholdPx * _dragThresholdPx) {
         _selectionDidDrag = true;
       }
-      if (_isMarqueeCandidate && _selectionDidDrag) {
+      if (_activeHandle == TransformHandleType.rotation &&
+          _rotateInitialElements != null) {
+        final rotated = rotateElements(
+          _rotateInitialElements!,
+          startPointer: _selectionPointerStart!,
+          currentPointer: scenePt,
+          snapAngle: keyboard.isShiftPressed,
+        );
+        final byId = <String, ExcalidrawElement>{
+          for (final element in rotated)
+            if (!element.locked) element.id: element,
+        };
+        if (byId.isNotEmpty) {
+          widget.controller.updateElements(
+            byId.keys,
+            (current) => byId[current.id] ?? current,
+            bumpVersion: false,
+          );
+          _didRotateElements = true;
+        }
+      } else if (_activeHandle != null &&
+          isResizeHandle(_activeHandle!) &&
+          _resizeInitialElements != null) {
+        final resized = resizeElements(
+          _resizeInitialElements!,
+          handle: _activeHandle!,
+          startPointer: _selectionPointerStart!,
+          currentPointer: scenePt,
+          keepAspectRatio: keyboard.isShiftPressed,
+          fromCenter: keyboard.isAltPressed,
+        );
+        final byId = <String, ExcalidrawElement>{
+          for (final element in resized)
+            if (!element.locked) element.id: element,
+        };
+        if (byId.isNotEmpty) {
+          widget.controller
+            ..invalidateShapeCache(byId.keys)
+            ..updateElements(
+              byId.keys,
+              (current) => byId[current.id] ?? current,
+              bumpVersion: false,
+            );
+          _didResizeElements = true;
+        }
+      } else if (_isMarqueeCandidate && _selectionDidDrag) {
         final bounds = Bounds.fromPoints(<Point2D>[
           _selectionPointerStart!,
           scenePt,
@@ -395,6 +512,21 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         setState(() {
           _marqueeBounds = bounds;
         });
+      } else if (_moveInitialElements != null && _selectionDidDrag) {
+        final totalDx = scenePt.x - _selectionPointerStart!.x;
+        final totalDy = scenePt.y - _selectionPointerStart!.y;
+        final snapshots = _moveInitialElements!;
+        widget.controller.updateElements(snapshots.keys, (current) {
+          final initial = snapshots[current.id];
+          if (initial == null) {
+            return current;
+          }
+          return current.copyWithPosition(
+            x: initial.x + totalDx,
+            y: initial.y + totalDy,
+          );
+        }, bumpVersion: false);
+        _didMoveElements = true;
       }
     }
   }
@@ -453,22 +585,38 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         widget.controller.addElement(finalized);
       }
     } else if (tool == MiDrawTool.selection) {
-      if (!_selectionDidDrag && _pendingNarrowSelectionId != null) {
+      if (_didRotateElements && _rotateInitialElements != null) {
+        final rotatedIds = <String>[
+          for (final initial in _rotateInitialElements!)
+            if (widget.controller.getElementById(initial.id) case final cur?)
+              if (cur != initial) initial.id,
+        ];
+        if (rotatedIds.isNotEmpty) {
+          widget.controller.bumpElementsVersion(rotatedIds);
+        }
+      } else if (_didResizeElements && _resizeInitialElements != null) {
+        final resizedIds = <String>[
+          for (final initial in _resizeInitialElements!)
+            if (widget.controller.getElementById(initial.id) case final cur?)
+              if (cur != initial) initial.id,
+        ];
+        if (resizedIds.isNotEmpty) {
+          widget.controller.bumpElementsVersion(resizedIds);
+        }
+      } else if (!_selectionDidDrag && _pendingNarrowSelectionId != null) {
         widget.controller.selectElement(_pendingNarrowSelectionId!);
+      } else if (_didMoveElements && _moveInitialElements != null) {
+        final movedIds = <String>[
+          for (final entry in _moveInitialElements!.entries)
+            if (widget.controller.getElementById(entry.key) case final current?)
+              if (current.x != entry.value.x || current.y != entry.value.y)
+                entry.key,
+        ];
+        if (movedIds.isNotEmpty) {
+          widget.controller.bumpElementsVersion(movedIds);
+        }
       }
-      final hadMarquee = _marqueeBounds != null;
-      final hadHandle = _activeHandle != null;
-      _selectionPointerStart = null;
-      _selectionDidDrag = false;
-      _pendingNarrowSelectionId = null;
-      _isMarqueeCandidate = false;
-      _marqueeBaseSelection = const <String>{};
-      if (hadMarquee || hadHandle) {
-        setState(() {
-          _marqueeBounds = null;
-          _activeHandle = null;
-        });
-      }
+      _resetSelectionGestureState();
     }
   }
 
@@ -490,33 +638,104 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         _previewElement = null;
       });
     } else if (tool == MiDrawTool.selection) {
-      final hadMarquee = _marqueeBounds != null;
-      final hadHandle = _activeHandle != null;
-      _selectionPointerStart = null;
-      _selectionDidDrag = false;
-      _pendingNarrowSelectionId = null;
-      _isMarqueeCandidate = false;
-      _marqueeBaseSelection = const <String>{};
-      if (hadMarquee || hadHandle) {
-        setState(() {
-          _marqueeBounds = null;
-          _activeHandle = null;
-        });
+      if (_didRotateElements && _rotateInitialElements != null) {
+        final snapshots = <String, ExcalidrawElement>{
+          for (final element in _rotateInitialElements!) element.id: element,
+        };
+        widget.controller.updateElements(
+          snapshots.keys,
+          (current) => snapshots[current.id] ?? current,
+          bumpVersion: false,
+        );
+      } else if (_didResizeElements && _resizeInitialElements != null) {
+        final snapshots = <String, ExcalidrawElement>{
+          for (final element in _resizeInitialElements!) element.id: element,
+        };
+        widget.controller
+          ..invalidateShapeCache(snapshots.keys)
+          ..updateElements(
+            snapshots.keys,
+            (current) => snapshots[current.id] ?? current,
+            bumpVersion: false,
+          );
+      } else if (_didMoveElements && _moveInitialElements != null) {
+        final snapshots = _moveInitialElements!;
+        widget.controller.updateElements(snapshots.keys, (current) {
+          final initial = snapshots[current.id];
+          if (initial == null) {
+            return current;
+          }
+          return current.copyWithPosition(x: initial.x, y: initial.y);
+        }, bumpVersion: false);
       }
+      _resetSelectionGestureState();
     }
   }
 
   void _handleHover(Offset screenPosition, Offset scenePosition) {
-    if (!_linearSession.isActive || !_linearSession.isMultiPoint) {
+    final scenePt = Point2D(scenePosition.dx, scenePosition.dy);
+    if (_linearSession.isActive && _linearSession.isMultiPoint) {
+      final updated = _linearSession.updateHover(
+        scenePt,
+        snapAngle: HardwareKeyboard.instance.isShiftPressed,
+      );
+      if (updated != null) {
+        setState(() {
+          _previewElement = updated;
+        });
+      }
       return;
     }
-    final updated = _linearSession.updateHover(
-      Point2D(scenePosition.dx, scenePosition.dy),
-      snapAngle: HardwareKeyboard.instance.isShiftPressed,
-    );
-    if (updated != null) {
+
+    if (widget.controller.activeTool != MiDrawTool.selection ||
+        widget.controller.viewModeEnabled) {
+      return;
+    }
+
+    TransformHandleType? nextHandle;
+    var nextAngle = 0.0;
+    var nextHoverElement = false;
+
+    final selected = widget.controller.selectedElements;
+    if (selected.isNotEmpty) {
+      final zoom = widget.controller.viewport.zoom;
+      final layout = computeTransformHandles(selected, zoom: zoom);
+      if (layout != null) {
+        final handle = hitTestTransformHandles(
+          layout,
+          scenePt,
+          zoom: zoom,
+          hitRadiusPx: defaultMouseHandleHitRadius,
+        );
+        if (handle != null) {
+          nextHandle = handle;
+          nextAngle = layout.angle;
+        }
+      }
+    }
+
+    if (nextHandle == null) {
+      final hit = widget.controller.hitTestAtPoint(scenePt);
+      nextHoverElement = hit != null && !hit.locked;
+    }
+
+    if (nextHandle != _hoveredHandle ||
+        nextAngle != _hoveredSelectionAngle ||
+        nextHoverElement != _isHoveringElement) {
       setState(() {
-        _previewElement = updated;
+        _hoveredHandle = nextHandle;
+        _hoveredSelectionAngle = nextAngle;
+        _isHoveringElement = nextHoverElement;
+      });
+    }
+  }
+
+  void _handleMouseExit(PointerExitEvent event) {
+    if (_hoveredHandle != null || _isHoveringElement) {
+      setState(() {
+        _hoveredHandle = null;
+        _hoveredSelectionAngle = 0;
+        _isHoveringElement = false;
       });
     }
   }
@@ -579,13 +798,57 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         widget.controller.viewModeEnabled) {
       return SystemMouseCursors.grab;
     }
+    if (_activeHandle != null) {
+      if (_activeHandle == TransformHandleType.rotation) {
+        return SystemMouseCursors.grabbing;
+      }
+      final activeAngle = _resizeInitialElements?.length == 1
+          ? _resizeInitialElements!.first.angle
+          : _hoveredSelectionAngle;
+      return _resizeCursorForHandle(_activeHandle!, activeAngle);
+    }
+    if (_didMoveElements) {
+      return SystemMouseCursors.move;
+    }
     final tool = widget.controller.activeTool;
     if (ShapeDrawingSession.supportsTool(tool) ||
         LinearDrawingSession.supportsTool(tool) ||
         tool == MiDrawTool.freedraw) {
       return SystemMouseCursors.precise;
     }
+    if (tool == MiDrawTool.selection) {
+      if (_hoveredHandle == TransformHandleType.rotation) {
+        return SystemMouseCursors.grab;
+      }
+      if (_hoveredHandle != null) {
+        return _resizeCursorForHandle(_hoveredHandle!, _hoveredSelectionAngle);
+      }
+      if (_isHoveringElement) {
+        return SystemMouseCursors.move;
+      }
+    }
     return MouseCursor.defer;
+  }
+
+  MouseCursor _resizeCursorForHandle(TransformHandleType handle, double angle) {
+    final baseAngle = switch (handle) {
+      TransformHandleType.e || TransformHandleType.w => 0.0,
+      TransformHandleType.se || TransformHandleType.nw => math.pi / 4,
+      TransformHandleType.s || TransformHandleType.n => math.pi / 2,
+      TransformHandleType.sw || TransformHandleType.ne => 3 * math.pi / 4,
+      TransformHandleType.rotation => 0.0,
+    };
+    var effective = (baseAngle + angle) % math.pi;
+    if (effective < 0) {
+      effective += math.pi;
+    }
+    final sector = ((effective + math.pi / 8) / (math.pi / 4)).floor() % 4;
+    return switch (sector) {
+      0 => SystemMouseCursors.resizeLeftRight,
+      1 => SystemMouseCursors.resizeUpLeftDownRight,
+      2 => SystemMouseCursors.resizeUpDown,
+      _ => SystemMouseCursors.resizeUpRightDownLeft,
+    };
   }
 
   @override
@@ -601,6 +864,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         onKeyEvent: _handleKeyEvent,
         child: MouseRegion(
           cursor: _cursorForState(),
+          onExit: _handleMouseExit,
           child: MiDrawGestureSurface(
             controller: widget.controller,
             config: widget.gestureConfig,

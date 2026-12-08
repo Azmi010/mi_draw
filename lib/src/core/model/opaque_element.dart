@@ -200,6 +200,19 @@ class ExcalidrawOpaqueElement extends ExcalidrawElement {
   );
 
   @override
+  ExcalidrawOpaqueElement copyWithPosition({double? x, double? y}) =>
+      copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawOpaqueElement copyWithGeometry({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+  }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
+
+  @override
   Map<String, Object?> toJson() =>
       deepCopyMutableJsonValue(rawJson)! as Map<String, Object?>;
 

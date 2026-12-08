@@ -291,6 +291,19 @@ class ExcalidrawFreedrawElement extends ExcalidrawElement {
   );
 
   @override
+  ExcalidrawFreedrawElement copyWithPosition({double? x, double? y}) =>
+      copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawFreedrawElement copyWithGeometry({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+  }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
+
+  @override
   Map<String, Object?> toJson() {
     final result = toBaseJson();
     result['points'] = points.map((p) => p.toJson()).toList();
@@ -534,6 +547,19 @@ class ExcalidrawTextElement extends ExcalidrawElement {
   );
 
   @override
+  ExcalidrawTextElement copyWithPosition({double? x, double? y}) =>
+      copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawTextElement copyWithGeometry({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+  }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
+
+  @override
   Map<String, Object?> toJson() {
     final result = toBaseJson();
     result['text'] = text;
@@ -757,6 +783,19 @@ class ExcalidrawImageElement extends ExcalidrawElement {
   );
 
   @override
+  ExcalidrawImageElement copyWithPosition({double? x, double? y}) =>
+      copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawImageElement copyWithGeometry({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+  }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
+
+  @override
   Map<String, Object?> toJson() {
     final result = toBaseJson();
     result['fileId'] = fileId;
@@ -911,6 +950,19 @@ class ExcalidrawFrameElement extends ExcalidrawElement {
     updated: updated,
     isDeleted: isDeleted,
   );
+
+  @override
+  ExcalidrawFrameElement copyWithPosition({double? x, double? y}) =>
+      copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawFrameElement copyWithGeometry({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+  }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
 
   @override
   Map<String, Object?> toJson() {

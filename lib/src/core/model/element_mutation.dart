@@ -99,3 +99,17 @@ T softDeleteElement<T extends ExcalidrawElement>(
     isDeleted: true,
   ) as T;
 }
+
+/// Returns a copy of [element] translated by ([dx], [dy]) in scene coordinates.
+///
+/// Returns [element] unchanged if `dx == 0 && dy == 0`.
+T translateElement<T extends ExcalidrawElement>(
+  T element, {
+  required double dx,
+  required double dy,
+}) {
+  if (dx == 0 && dy == 0) {
+    return element;
+  }
+  return element.copyWithPosition(x: element.x + dx, y: element.y + dy) as T;
+}

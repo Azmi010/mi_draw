@@ -483,6 +483,19 @@ abstract class ExcalidrawElement {
     bool? isDeleted,
   });
 
+  /// Returns a copy of this element with updated scene position ([x], [y]).
+  ExcalidrawElement copyWithPosition({double? x, double? y});
+
+  /// Returns a copy of this element with updated geometry ([x], [y], [width],
+  /// [height], [angle]).
+  ExcalidrawElement copyWithGeometry({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+  });
+
   /// Serializes this element to a JSON-compatible map.
   Map<String, Object?> toJson();
 
@@ -736,6 +749,19 @@ class RawExcalidrawElement extends ExcalidrawElement {
     updated: updated,
     isDeleted: isDeleted,
   );
+
+  @override
+  RawExcalidrawElement copyWithPosition({double? x, double? y}) =>
+      copyWith(x: x, y: y);
+
+  @override
+  RawExcalidrawElement copyWithGeometry({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+  }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
 
   @override
   Map<String, Object?> toJson() => toBaseJson();

@@ -152,5 +152,34 @@ void main() {
       );
       expect(identical(alreadyDeleted, deleted), isTrue);
     });
+
+    test('translateElement shifts x and y and no-ops on zero delta', () {
+      final rect = ExcalidrawRectangleElement(
+        id: 'r1',
+        x: 10,
+        y: 20,
+        width: 50,
+        height: 40,
+      );
+      final moved = translateElement(rect, dx: 15, dy: -5);
+      expect(moved.x, 25);
+      expect(moved.y, 15);
+      expect(moved.width, 50);
+      expect(moved.height, 40);
+
+      final noop = translateElement(rect, dx: 0, dy: 0);
+      expect(identical(noop, rect), isTrue);
+
+      final line = ExcalidrawLineElement(
+        id: 'l1',
+        x: 100,
+        y: 200,
+        points: const <Point2D>[Point2D(0, 0), Point2D(30, 40)],
+      );
+      final movedLine = translateElement(line, dx: -10, dy: 20);
+      expect(movedLine.x, 90);
+      expect(movedLine.y, 220);
+      expect(movedLine.points, line.points);
+    });
   });
 }

@@ -578,6 +578,19 @@ class ExcalidrawLineElement extends ExcalidrawLinearElement {
   );
 
   @override
+  ExcalidrawLineElement copyWithPosition({double? x, double? y}) =>
+      copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawLineElement copyWithGeometry({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+  }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
+
+  @override
   Map<String, Object?> toJson() {
     final result = toLinearJson();
     if (polygon != null) {
@@ -858,6 +871,19 @@ class ExcalidrawArrowElement extends ExcalidrawLinearElement {
     updated: updated,
     isDeleted: isDeleted,
   );
+
+  @override
+  ExcalidrawArrowElement copyWithPosition({double? x, double? y}) =>
+      copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawArrowElement copyWithGeometry({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+  }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
 
   @override
   Map<String, Object?> toJson() {

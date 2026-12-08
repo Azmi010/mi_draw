@@ -120,6 +120,19 @@ class ExcalidrawRectangleElement extends ExcalidrawElement {
   );
 
   @override
+  ExcalidrawRectangleElement copyWithPosition({double? x, double? y}) =>
+      copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawRectangleElement copyWithGeometry({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+  }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
+
+  @override
   Map<String, Object?> toJson() => toBaseJson();
 
   @override
@@ -247,6 +260,19 @@ class ExcalidrawEllipseElement extends ExcalidrawElement {
   );
 
   @override
+  ExcalidrawEllipseElement copyWithPosition({double? x, double? y}) =>
+      copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawEllipseElement copyWithGeometry({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+  }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
+
+  @override
   Map<String, Object?> toJson() => toBaseJson();
 
   @override
@@ -372,6 +398,19 @@ class ExcalidrawDiamondElement extends ExcalidrawElement {
     updated: updated,
     isDeleted: isDeleted,
   );
+
+  @override
+  ExcalidrawDiamondElement copyWithPosition({double? x, double? y}) =>
+      copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawDiamondElement copyWithGeometry({
+    double? x,
+    double? y,
+    double? width,
+    double? height,
+    double? angle,
+  }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
 
   @override
   Map<String, Object?> toJson() => toBaseJson();

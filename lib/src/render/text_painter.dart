@@ -33,6 +33,7 @@ class ExcalidrawTextPainter extends CustomPainter {
             textAlign: _textAlign(element.textAlign),
             textDirection: TextDirection.ltr,
           )..layout(
+            minWidth: !autoResize && element.width > 0 ? element.width : 0,
             maxWidth: !autoResize && element.width > 0
                 ? element.width
                 : double.infinity,

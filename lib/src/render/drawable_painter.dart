@@ -1,8 +1,11 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/model/element_enums.dart';
 import '../core/model/excalidraw_element.dart';
+import '../core/rough/excalidraw_rough_adapter.dart';
 import '../core/rough/rough_types.dart';
 import 'path_conversion.dart';
 
@@ -15,17 +18,27 @@ void paintDrawable(
   List<ui.Path>? cachedPaths,
 }) {
   final paths = cachedPaths ?? drawableToPaths(drawable);
+  final dashPattern = getStrokeLineDash(
+    element.strokeStyle,
+    element.strokeWidth,
+  );
   for (var i = 0; i < drawable.sets.length; i++) {
     final set = drawable.sets[i];
     final paint = Paint()..isAntiAlias = true;
+    var pathToDraw = paths[i];
     switch (set.type) {
       case OpSetType.path:
         paint
           ..color = _color(element.strokeColor)
           ..style = PaintingStyle.stroke
-          ..strokeWidth = element.strokeWidth
+          ..strokeWidth = element.strokeStyle != StrokeStyle.solid
+              ? element.strokeWidth + 0.5
+              : element.strokeWidth
           ..strokeCap = StrokeCap.round
           ..strokeJoin = StrokeJoin.round;
+        if (dashPattern.isNotEmpty) {
+          pathToDraw = _dashPath(pathToDraw, dashPattern);
+        }
       case OpSetType.fillPath:
         paint
           ..color = _color(fillColor ?? element.backgroundColor)
@@ -39,8 +52,29 @@ void paintDrawable(
     paint.color = paint.color.withValues(
       alpha: paint.color.a * element.opacity.clamp(0, 100) / 100,
     );
-    canvas.drawPath(paths[i], paint);
+    canvas.drawPath(pathToDraw, paint);
   }
+}
+
+ui.Path _dashPath(ui.Path source, List<double> dashArray) {
+  if (dashArray.isEmpty) {
+    return source;
+  }
+  final dash = dashArray[0];
+  final gap = dashArray.length > 1 ? dashArray[1] : dash;
+  if (dash <= 0 || gap <= 0) {
+    return source;
+  }
+  final result = ui.Path();
+  for (final metric in source.computeMetrics()) {
+    var distance = 0.0;
+    while (distance < metric.length) {
+      final end = math.min(distance + dash, metric.length);
+      result.addPath(metric.extractPath(distance, end), ui.Offset.zero);
+      distance += dash + gap;
+    }
+  }
+  return result;
 }
 
 Color _color(String value) {

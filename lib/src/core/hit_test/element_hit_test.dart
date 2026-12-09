@@ -164,8 +164,8 @@ bool hitTestFreedrawElement(
 }
 
 /// Computes the shortest Euclidean distance in scene coordinates from [point]
-/// to the bounding box of text [element] (`0` when inside the box).
-double distanceToTextElement(ExcalidrawTextElement element, Point2D point) {
+/// to the rotated bounding box of [element] (`0` when inside the box).
+double _distanceToRotatedBox(ExcalidrawElement element, Point2D point) {
   final coords = getElementAbsoluteCoords(element);
   final unrotated = element.angle == 0
       ? point
@@ -179,6 +179,28 @@ double distanceToTextElement(ExcalidrawTextElement element, Point2D point) {
     math.max(dx, 0) * math.max(dx, 0) + math.max(dy, 0) * math.max(dy, 0),
   );
 }
+
+bool _hitTestRotatedBox(
+  ExcalidrawElement element,
+  Point2D point, {
+  double threshold = defaultHitTestThreshold,
+  double? zoom,
+  bool includeDeleted = false,
+}) {
+  if (!includeDeleted && element.isDeleted) {
+    return false;
+  }
+  final safeThreshold = threshold < 0 ? 0.0 : threshold;
+  final scaledThreshold = zoom != null && zoom > 0
+      ? safeThreshold / zoom
+      : safeThreshold;
+  return _distanceToRotatedBox(element, point) <= scaledThreshold;
+}
+
+/// Computes the shortest Euclidean distance in scene coordinates from [point]
+/// to the bounding box of text [element] (`0` when inside the box).
+double distanceToTextElement(ExcalidrawTextElement element, Point2D point) =>
+    _distanceToRotatedBox(element, point);
 
 /// Returns `true` if [point] (in scene coordinates) lies inside or on the
 /// rotated bounding box of text [element].
@@ -195,20 +217,37 @@ bool hitTestTextElement(
   double threshold = defaultHitTestThreshold,
   double? zoom,
   bool includeDeleted = false,
-}) {
-  if (!includeDeleted && element.isDeleted) {
-    return false;
-  }
-  final safeThreshold = threshold < 0 ? 0.0 : threshold;
-  final scaledThreshold = zoom != null && zoom > 0
-      ? safeThreshold / zoom
-      : safeThreshold;
-  return distanceToTextElement(element, point) <= scaledThreshold;
-}
+}) => _hitTestRotatedBox(
+  element,
+  point,
+  threshold: threshold,
+  zoom: zoom,
+  includeDeleted: includeDeleted,
+);
+
+/// Computes the shortest Euclidean distance in scene coordinates from [point]
+/// to the rotated bounding box of image [element] (`0` when inside the box).
+double distanceToImageElement(ExcalidrawImageElement element, Point2D point) =>
+    _distanceToRotatedBox(element, point);
+
+/// Hit-tests an image [element] at scene-space [point].
+bool hitTestImageElement(
+  ExcalidrawImageElement element,
+  Point2D point, {
+  double threshold = defaultHitTestThreshold,
+  double? zoom,
+  bool includeDeleted = false,
+}) => _hitTestRotatedBox(
+  element,
+  point,
+  threshold: threshold,
+  zoom: zoom,
+  includeDeleted: includeDeleted,
+);
 
 /// Computes the shortest Euclidean distance in scene coordinates from [point]
 /// to [element] for any supported hit-testable element (`rectangle`,
-/// `ellipse`, `diamond`, `line`, `arrow`, `freedraw`, `text`).
+/// `ellipse`, `diamond`, `line`, `arrow`, `freedraw`, `text`, `image`).
 ///
 /// Throws an [ArgumentError] for unsupported element types.
 double distanceToElement(ExcalidrawElement element, Point2D point) {
@@ -224,6 +263,9 @@ double distanceToElement(ExcalidrawElement element, Point2D point) {
   if (element is ExcalidrawTextElement) {
     return distanceToTextElement(element, point);
   }
+  if (element is ExcalidrawImageElement) {
+    return distanceToImageElement(element, point);
+  }
   throw ArgumentError.value(
     element,
     'element',
@@ -232,7 +274,7 @@ double distanceToElement(ExcalidrawElement element, Point2D point) {
 }
 
 /// Hit-tests any supported [element] (`rectangle`, `ellipse`, `diamond`,
-/// `line`, `arrow`, `freedraw`, `text`) at scene-space [point].
+/// `line`, `arrow`, `freedraw`, `text`, `image`) at scene-space [point].
 ///
 /// Returns `false` for deleted elements (unless [includeDeleted] is `true`) and
 /// for non-interactive/opaque element types (`embeddable`, `iframe`, etc.).
@@ -283,6 +325,15 @@ bool hitTestElement(
   }
   if (element is ExcalidrawTextElement) {
     return hitTestTextElement(
+      element,
+      point,
+      threshold: threshold,
+      zoom: zoom,
+      includeDeleted: includeDeleted,
+    );
+  }
+  if (element is ExcalidrawImageElement) {
+    return hitTestImageElement(
       element,
       point,
       threshold: threshold,

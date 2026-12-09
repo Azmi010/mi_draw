@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_draw/src/core/model/element_enums.dart';
@@ -128,5 +130,45 @@ void main() {
       ),
       findsOneWidget,
     );
+  });
+
+  test('paints dashed and dotted strokes with transparent gaps', () async {
+    Future<int> countOpaquePixelsOnRow(StrokeStyle strokeStyle) async {
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      LinearPainter(<ExcalidrawLinearElement>[
+        ExcalidrawLineElement(
+          id: 'line-${strokeStyle.name}',
+          x: 0,
+          y: 10,
+          width: 100,
+          points: const <Point2D>[Point2D(0, 0), Point2D(100, 0)],
+          roughness: 0,
+          strokeStyle: strokeStyle,
+        ),
+      ]).paint(canvas, const Size(100, 20));
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(100, 20);
+      final bytes = await image.toByteData();
+      picture.dispose();
+      image.dispose();
+      var opaqueCount = 0;
+      for (var x = 5; x < 95; x++) {
+        final offset = (10 * 100 + x) * 4;
+        if (bytes!.getUint8(offset + 3) > 0) {
+          opaqueCount++;
+        }
+      }
+      return opaqueCount;
+    }
+
+    final solidCount = await countOpaquePixelsOnRow(StrokeStyle.solid);
+    final dashedCount = await countOpaquePixelsOnRow(StrokeStyle.dashed);
+    final dottedCount = await countOpaquePixelsOnRow(StrokeStyle.dotted);
+
+    expect(solidCount, greaterThan(85));
+    expect(dashedCount, inInclusiveRange(20, 65));
+    expect(dottedCount, inInclusiveRange(5, 45));
+    expect(dottedCount, lessThan(dashedCount));
   });
 }

@@ -133,6 +133,51 @@ class ExcalidrawRectangleElement extends ExcalidrawElement {
   }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
 
   @override
+  ExcalidrawRectangleElement copyWithStyle({
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    Object? roundness = elementFieldUnset,
+  }) => copyWith(
+    strokeColor: strokeColor,
+    backgroundColor: backgroundColor,
+    fillStyle: fillStyle,
+    strokeWidth: strokeWidth,
+    strokeStyle: strokeStyle,
+    roughness: roughness,
+    opacity: opacity,
+    roundness: roundness,
+  );
+
+  @override
+  ExcalidrawRectangleElement duplicateWith({
+    required String id,
+    required double x,
+    required double y,
+    required int seed,
+    required int version,
+    required int versionNonce,
+    required int updated,
+    String? index,
+  }) => copyWith(
+    id: id,
+    x: x,
+    y: y,
+    seed: seed,
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    index: index,
+    isDeleted: false,
+    locked: false,
+    boundElements: null,
+  );
+
+  @override
   Map<String, Object?> toJson() => toBaseJson();
 
   @override
@@ -273,6 +318,51 @@ class ExcalidrawEllipseElement extends ExcalidrawElement {
   }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
 
   @override
+  ExcalidrawEllipseElement copyWithStyle({
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    Object? roundness = elementFieldUnset,
+  }) => copyWith(
+    strokeColor: strokeColor,
+    backgroundColor: backgroundColor,
+    fillStyle: fillStyle,
+    strokeWidth: strokeWidth,
+    strokeStyle: strokeStyle,
+    roughness: roughness,
+    opacity: opacity,
+    roundness: roundness,
+  );
+
+  @override
+  ExcalidrawEllipseElement duplicateWith({
+    required String id,
+    required double x,
+    required double y,
+    required int seed,
+    required int version,
+    required int versionNonce,
+    required int updated,
+    String? index,
+  }) => copyWith(
+    id: id,
+    x: x,
+    y: y,
+    seed: seed,
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    index: index,
+    isDeleted: false,
+    locked: false,
+    boundElements: null,
+  );
+
+  @override
   Map<String, Object?> toJson() => toBaseJson();
 
   @override
@@ -411,6 +501,51 @@ class ExcalidrawDiamondElement extends ExcalidrawElement {
     double? height,
     double? angle,
   }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
+
+  @override
+  ExcalidrawDiamondElement copyWithStyle({
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    Object? roundness = elementFieldUnset,
+  }) => copyWith(
+    strokeColor: strokeColor,
+    backgroundColor: backgroundColor,
+    fillStyle: fillStyle,
+    strokeWidth: strokeWidth,
+    strokeStyle: strokeStyle,
+    roughness: roughness,
+    opacity: opacity,
+    roundness: roundness,
+  );
+
+  @override
+  ExcalidrawDiamondElement duplicateWith({
+    required String id,
+    required double x,
+    required double y,
+    required int seed,
+    required int version,
+    required int versionNonce,
+    required int updated,
+    String? index,
+  }) => copyWith(
+    id: id,
+    x: x,
+    y: y,
+    seed: seed,
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    index: index,
+    isDeleted: false,
+    locked: false,
+    boundElements: null,
+  );
 
   @override
   Map<String, Object?> toJson() => toBaseJson();

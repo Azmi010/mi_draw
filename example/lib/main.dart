@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:mi_draw/mi_draw.dart';
@@ -27,6 +29,7 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
       GlobalKey<MiDrawCanvasState>();
   CanvasInteractionPhase _phase = CanvasInteractionPhase.idle;
   int? _multiPointCount;
+  bool _showColorPanel = false;
 
   @override
   void initState() {
@@ -47,6 +50,97 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
 
   void _onControllerChanged() {
     if (mounted) setState(() {});
+  }
+
+  Future<MiDrawPickedImage?> _pickImage() async {
+    const sampleSvg =
+        '<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120">'
+        '<rect x="6" y="6" width="148" height="108" rx="16" fill="#a5d8ff" stroke="#1971c2" stroke-width="4"/>'
+        '<circle cx="52" cy="48" r="14" fill="#ffec99" stroke="#f08c00" stroke-width="3"/>'
+        '<path d="M24 96 L64 60 L96 86 L120 68 L138 96 Z" fill="#b2f2bb" stroke="#2f9e44" stroke-width="3"/>'
+        '</svg>';
+    const samplePngBase64 =
+        'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAAwElEQVR4nO3QMRGAQBTE0LOBTHygCkU4ABG/eHNDiq2TzTrO+53sudZomr+0gOYXQAtofgG0gOYXQAtofgG0gOYXQAtofgG0gOYXQAto/tr9wJRfAC2g+QXQAppfAC2g+QXQAppfAC2g+QXQAppfAC2g+QXY/cCUXwAtoPkF0AKaXwAtoPkF0AKaXwAtoPkF0AKaXwAtoPkF2P3AlF8ALaD5BdACml8ALaD5BdACml8ALaD5BdACml8ALaD5vw/wAZVtMjvhajjQAAAAAElFTkSuQmCC';
+    final urlController = TextEditingController();
+
+    final choice = await showDialog<MiDrawPickedImage>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Sisipkan Gambar'),
+        content: SizedBox(
+          width: 360,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text(
+                  'Pilih gambar contoh atau tempel Data URL:',
+                  style: TextStyle(fontSize: 13),
+                ),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    FilledButton.tonal(
+                      onPressed: () => Navigator.of(ctx).pop(
+                        MiDrawPickedImage(
+                          mimeType: 'image/svg+xml',
+                          bytes: Uint8List.fromList(utf8.encode(sampleSvg)),
+                        ),
+                      ),
+                      child: const Text('Contoh SVG'),
+                    ),
+                    FilledButton.tonal(
+                      onPressed: () => Navigator.of(ctx).pop(
+                        const MiDrawPickedImage(
+                          mimeType: 'image/png',
+                          dataUrl: 'data:image/png;base64,$samplePngBase64',
+                          width: 120,
+                          height: 120,
+                        ),
+                      ),
+                      child: const Text('Contoh PNG'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: urlController,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                    hintText: 'data:image/png;base64,...',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () {
+              final raw = urlController.text.trim();
+              if (!raw.startsWith('data:image/')) {
+                Navigator.of(ctx).pop();
+                return;
+              }
+              final semi = raw.indexOf(';');
+              final mime = semi > 5 ? raw.substring(5, semi) : 'image/png';
+              Navigator.of(ctx)
+                  .pop(MiDrawPickedImage(mimeType: mime, dataUrl: raw));
+            },
+            child: const Text('Sisipkan'),
+          ),
+        ],
+      ),
+    );
+    urlController.dispose();
+    return choice;
   }
 
   Future<void> _showOpenDialog() async {
@@ -255,6 +349,27 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
             icon: const Icon(Icons.center_focus_strong),
             onPressed: _controller.resetViewport,
           ),
+          IconButton(
+            tooltip: 'Tempel (Paste)',
+            icon: const Icon(Icons.content_paste),
+            onPressed: _controller.viewModeEnabled
+                ? null
+                : () async {
+                    final messenger = ScaffoldMessenger.of(context);
+                    final pasted =
+                        await _canvasKey.currentState?.pasteFromClipboard() ??
+                        const <ExcalidrawElement>[];
+                    if (mounted && pasted.isEmpty) {
+                      messenger.showSnackBar(
+                        const SnackBar(
+                          content: Text(
+                            'Clipboard tidak berisi elemen Excalidraw.',
+                          ),
+                        ),
+                      );
+                    }
+                  },
+          ),
           PopupMenuButton<_ExportFormat>(
             tooltip: 'Export',
             icon: const Icon(Icons.ios_share),
@@ -293,6 +408,7 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
                   setState(() => _multiPointCount = count);
                 }
               },
+              onPickImage: _pickImage,
             ),
           ),
           Positioned(
@@ -379,6 +495,13 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
                           selected: _controller.activeTool == MiDrawTool.text,
                           onPressed: () => _controller.setTool(MiDrawTool.text),
                         ),
+                        _ToolButton(
+                          tooltip: 'Image',
+                          icon: Icons.image_outlined,
+                          selected: _controller.activeTool == MiDrawTool.image,
+                          onPressed: () =>
+                              _controller.setTool(MiDrawTool.image),
+                        ),
                         const SizedBox(width: 4),
                         IconButton(
                           tooltip: _controller.isToolLocked
@@ -395,6 +518,14 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
                             locked: !_controller.isToolLocked,
                           ),
                         ),
+                        IconButton(
+                          tooltip: 'Properti Warna & Gaya',
+                          icon: const Icon(Icons.palette_outlined, size: 20),
+                          isSelected: _showColorPanel,
+                          onPressed: () => setState(
+                            () => _showColorPanel = !_showColorPanel,
+                          ),
+                        ),
                       ],
                     ),
                   ),
@@ -402,6 +533,21 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
               ),
             ),
           ),
+          if (_showColorPanel)
+            Positioned(
+              top: 68,
+              left: 12,
+              bottom: 76,
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SingleChildScrollView(
+                  child: MiDrawStylePanel(
+                    controller: _controller,
+                    showText: true,
+                  ),
+                ),
+              ),
+            ),
           if (_multiPointCount != null)
             Positioned(
               top: 68,
@@ -440,6 +586,65 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
                       ],
                     ),
                   ),
+                ),
+              ),
+            ),
+          if (_controller.hasSelection && !_controller.viewModeEnabled)
+            Positioned(
+              right: 12,
+              bottom: 72,
+              child: Material(
+                elevation: 3,
+                borderRadius: BorderRadius.circular(12),
+                color: Theme.of(context).colorScheme.surface,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      tooltip: 'Salin terpilih (Copy)',
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      icon: const Icon(Icons.content_copy, size: 19),
+                      onPressed: () {
+                        _canvasKey.currentState?.copySelectionToClipboard();
+                      },
+                    ),
+                    IconButton(
+                      tooltip: 'Potong terpilih (Cut)',
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      icon: const Icon(Icons.content_cut, size: 19),
+                      onPressed: () {
+                        _canvasKey.currentState?.cutSelectionToClipboard();
+                      },
+                    ),
+                    IconButton(
+                      tooltip: 'Duplikat terpilih',
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      icon: const Icon(Icons.copy_all_outlined, size: 20),
+                      onPressed: _controller.duplicateSelectedElements,
+                    ),
+                    IconButton(
+                      tooltip: 'Hapus terpilih',
+                      constraints: const BoxConstraints(
+                        minWidth: 44,
+                        minHeight: 44,
+                      ),
+                      icon: Icon(
+                        Icons.delete_outline,
+                        size: 20,
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                      onPressed: _controller.deleteSelectedElements,
+                    ),
+                  ],
                 ),
               ),
             ),

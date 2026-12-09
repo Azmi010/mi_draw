@@ -19,4 +19,5 @@ export 'model/shape_drawing.dart';
 export 'model/shape_elements.dart';
 export 'model/special_elements.dart';
 export 'rough/rough.dart';
+export 'serialization/clipboard_codec.dart';
 export 'serialization/scene_restore.dart';

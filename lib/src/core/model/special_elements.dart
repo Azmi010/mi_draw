@@ -304,6 +304,51 @@ class ExcalidrawFreedrawElement extends ExcalidrawElement {
   }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
 
   @override
+  ExcalidrawFreedrawElement copyWithStyle({
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    Object? roundness = elementFieldUnset,
+  }) => copyWith(
+    strokeColor: strokeColor,
+    backgroundColor: backgroundColor,
+    fillStyle: fillStyle,
+    strokeWidth: strokeWidth,
+    strokeStyle: strokeStyle,
+    roughness: roughness,
+    opacity: opacity,
+    roundness: roundness,
+  );
+
+  @override
+  ExcalidrawFreedrawElement duplicateWith({
+    required String id,
+    required double x,
+    required double y,
+    required int seed,
+    required int version,
+    required int versionNonce,
+    required int updated,
+    String? index,
+  }) => copyWith(
+    id: id,
+    x: x,
+    y: y,
+    seed: seed,
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    index: index,
+    isDeleted: false,
+    locked: false,
+    boundElements: null,
+  );
+
+  @override
   Map<String, Object?> toJson() {
     final result = toBaseJson();
     result['points'] = points.map((p) => p.toJson()).toList();
@@ -560,6 +605,52 @@ class ExcalidrawTextElement extends ExcalidrawElement {
   }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
 
   @override
+  ExcalidrawTextElement copyWithStyle({
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    Object? roundness = elementFieldUnset,
+  }) => copyWith(
+    strokeColor: strokeColor,
+    backgroundColor: backgroundColor,
+    fillStyle: fillStyle,
+    strokeWidth: strokeWidth,
+    strokeStyle: strokeStyle,
+    roughness: roughness,
+    opacity: opacity,
+    roundness: roundness,
+  );
+
+  @override
+  ExcalidrawTextElement duplicateWith({
+    required String id,
+    required double x,
+    required double y,
+    required int seed,
+    required int version,
+    required int versionNonce,
+    required int updated,
+    String? index,
+  }) => copyWith(
+    id: id,
+    x: x,
+    y: y,
+    seed: seed,
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    index: index,
+    isDeleted: false,
+    locked: false,
+    boundElements: null,
+    containerId: null,
+  );
+
+  @override
   Map<String, Object?> toJson() {
     final result = toBaseJson();
     result['text'] = text;
@@ -796,6 +887,51 @@ class ExcalidrawImageElement extends ExcalidrawElement {
   }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
 
   @override
+  ExcalidrawImageElement copyWithStyle({
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    Object? roundness = elementFieldUnset,
+  }) => copyWith(
+    strokeColor: strokeColor,
+    backgroundColor: backgroundColor,
+    fillStyle: fillStyle,
+    strokeWidth: strokeWidth,
+    strokeStyle: strokeStyle,
+    roughness: roughness,
+    opacity: opacity,
+    roundness: roundness,
+  );
+
+  @override
+  ExcalidrawImageElement duplicateWith({
+    required String id,
+    required double x,
+    required double y,
+    required int seed,
+    required int version,
+    required int versionNonce,
+    required int updated,
+    String? index,
+  }) => copyWith(
+    id: id,
+    x: x,
+    y: y,
+    seed: seed,
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    index: index,
+    isDeleted: false,
+    locked: false,
+    boundElements: null,
+  );
+
+  @override
   Map<String, Object?> toJson() {
     final result = toBaseJson();
     result['fileId'] = fileId;
@@ -963,6 +1099,51 @@ class ExcalidrawFrameElement extends ExcalidrawElement {
     double? height,
     double? angle,
   }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
+
+  @override
+  ExcalidrawFrameElement copyWithStyle({
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    Object? roundness = elementFieldUnset,
+  }) => copyWith(
+    strokeColor: strokeColor,
+    backgroundColor: backgroundColor,
+    fillStyle: fillStyle,
+    strokeWidth: strokeWidth,
+    strokeStyle: strokeStyle,
+    roughness: roughness,
+    opacity: opacity,
+    roundness: roundness,
+  );
+
+  @override
+  ExcalidrawFrameElement duplicateWith({
+    required String id,
+    required double x,
+    required double y,
+    required int seed,
+    required int version,
+    required int versionNonce,
+    required int updated,
+    String? index,
+  }) => copyWith(
+    id: id,
+    x: x,
+    y: y,
+    seed: seed,
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    index: index,
+    isDeleted: false,
+    locked: false,
+    boundElements: null,
+  );
 
   @override
   Map<String, Object?> toJson() {

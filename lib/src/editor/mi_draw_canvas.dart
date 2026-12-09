@@ -18,6 +18,7 @@ import '../core/model/linear_elements.dart';
 import '../core/model/point_2d.dart';
 import '../core/model/shape_drawing.dart';
 import '../core/model/special_elements.dart';
+import '../core/serialization/clipboard_codec.dart';
 import '../render/excalidraw_font.dart';
 import '../render/free_draw_painter.dart';
 import '../render/linear_painter.dart';
@@ -47,6 +48,7 @@ class MiDrawCanvas extends StatefulWidget {
     this.onPhaseChanged,
     this.onConflictDetected,
     this.onMultiPointChanged,
+    this.onPickImage,
     super.key,
   });
 
@@ -80,6 +82,10 @@ class MiDrawCanvas extends StatefulWidget {
   /// Called when multi-point line/arrow drawing starts, adds a vertex, or
   /// ends (`null` when inactive, otherwise the committed vertex count).
   final ValueChanged<int?>? onMultiPointChanged;
+
+  /// Optional user-provided image picker callback invoked when inserting an
+  /// image via [MiDrawTool.image] or [MiDrawCanvasState.pickAndInsertImage].
+  final MiDrawImagePicker? onPickImage;
 
   @override
   State<MiDrawCanvas> createState() => MiDrawCanvasState();
@@ -291,6 +297,8 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       });
     } else if (tool == MiDrawTool.text) {
       _startOrCreateTextEditing(scenePt);
+    } else if (tool == MiDrawTool.image) {
+      pickAndInsertImage(centerAt: scenePt);
     } else if (tool == MiDrawTool.selection) {
       _handleSelectionStart(scenePt, sample.kind);
     }
@@ -898,21 +906,110 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent ||
-        !_linearSession.isActive ||
-        !_linearSession.isMultiPoint) {
+    if (event is! KeyDownEvent) {
       return KeyEventResult.ignored;
     }
-    if (event.logicalKey == LogicalKeyboardKey.enter ||
-        event.logicalKey == LogicalKeyboardKey.numpadEnter) {
-      _finishLinearMultiPoint();
+    if (_linearSession.isActive && _linearSession.isMultiPoint) {
+      if (event.logicalKey == LogicalKeyboardKey.enter ||
+          event.logicalKey == LogicalKeyboardKey.numpadEnter) {
+        _finishLinearMultiPoint();
+        return KeyEventResult.handled;
+      }
+      if (event.logicalKey == LogicalKeyboardKey.escape) {
+        cancelDrawing();
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+    if (widget.controller.editingElementId != null ||
+        widget.controller.viewModeEnabled) {
+      return KeyEventResult.ignored;
+    }
+    final isPrimaryModifier =
+        HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed;
+    if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyV) {
+      pasteFromClipboard();
       return KeyEventResult.handled;
     }
-    if (event.logicalKey == LogicalKeyboardKey.escape) {
-      cancelDrawing();
+    if (!widget.controller.hasSelection) {
+      return KeyEventResult.ignored;
+    }
+    if (event.logicalKey == LogicalKeyboardKey.delete ||
+        event.logicalKey == LogicalKeyboardKey.backspace) {
+      widget.controller.deleteSelectedElements();
+      return KeyEventResult.handled;
+    }
+    if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyD) {
+      widget.controller.duplicateSelectedElements();
+      return KeyEventResult.handled;
+    }
+    if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyC) {
+      copySelectionToClipboard();
+      return KeyEventResult.handled;
+    }
+    if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyX) {
+      cutSelectionToClipboard();
       return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
+  }
+
+  /// Invokes [MiDrawCanvas.onPickImage] and inserts the chosen image into the
+  /// scene at [centerAt] (or the viewport center when omitted).
+  Future<ExcalidrawImageElement?> pickAndInsertImage({
+    Point2D? centerAt,
+  }) async {
+    if (widget.controller.viewModeEnabled) {
+      return null;
+    }
+    final picker = widget.onPickImage;
+    if (picker == null) {
+      return null;
+    }
+    final picked = await picker();
+    if (!mounted || picked == null) {
+      return null;
+    }
+    return widget.controller.insertImage(picked, centerAt: centerAt);
+  }
+
+  /// Copies the current selection to the internal and system clipboards in
+  /// `excalidraw/clipboard` format.
+  Future<void> copySelectionToClipboard() async {
+    final payload = widget.controller.copySelectedElements();
+    if (payload == null) {
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: payload.toJsonString()));
+  }
+
+  /// Cuts the current selection to the internal and system clipboards in
+  /// `excalidraw/clipboard` format.
+  Future<void> cutSelectionToClipboard() async {
+    final payload = widget.controller.cutSelectedElements();
+    if (payload == null) {
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: payload.toJsonString()));
+  }
+
+  /// Pastes `excalidraw/clipboard` elements from the system clipboard, falling
+  /// back to [MiDrawController.internalClipboard] if unavailable.
+  Future<List<ExcalidrawElement>> pasteFromClipboard() async {
+    if (widget.controller.viewModeEnabled) {
+      return const <ExcalidrawElement>[];
+    }
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) {
+      return const <ExcalidrawElement>[];
+    }
+    final parsed = ExcalidrawClipboardData.tryParse(data?.text);
+    final payload = parsed ?? widget.controller.internalClipboard;
+    if (payload == null) {
+      return const <ExcalidrawElement>[];
+    }
+    return widget.controller.pasteFromClipboardData(payload);
   }
 
   void _handlePhaseChanged(CanvasInteractionPhase phase) {

@@ -496,6 +496,31 @@ abstract class ExcalidrawElement {
     double? angle,
   });
 
+  /// Returns a copy of this element with updated styling properties.
+  ExcalidrawElement copyWithStyle({
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    Object? roundness = elementFieldUnset,
+  });
+
+  /// Returns a duplicated copy of this element with a fresh [id], [seed],
+  /// [index], translated position ([x], [y]), and reset sync metadata.
+  ExcalidrawElement duplicateWith({
+    required String id,
+    required double x,
+    required double y,
+    required int seed,
+    required int version,
+    required int versionNonce,
+    required int updated,
+    String? index,
+  });
+
   /// Serializes this element to a JSON-compatible map.
   Map<String, Object?> toJson();
 
@@ -762,6 +787,51 @@ class RawExcalidrawElement extends ExcalidrawElement {
     double? height,
     double? angle,
   }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
+
+  @override
+  RawExcalidrawElement copyWithStyle({
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    Object? roundness = elementFieldUnset,
+  }) => copyWith(
+    strokeColor: strokeColor,
+    backgroundColor: backgroundColor,
+    fillStyle: fillStyle,
+    strokeWidth: strokeWidth,
+    strokeStyle: strokeStyle,
+    roughness: roughness,
+    opacity: opacity,
+    roundness: roundness,
+  );
+
+  @override
+  RawExcalidrawElement duplicateWith({
+    required String id,
+    required double x,
+    required double y,
+    required int seed,
+    required int version,
+    required int versionNonce,
+    required int updated,
+    String? index,
+  }) => copyWith(
+    id: id,
+    x: x,
+    y: y,
+    seed: seed,
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    index: index,
+    isDeleted: false,
+    locked: false,
+    boundElements: null,
+  );
 
   @override
   Map<String, Object?> toJson() => toBaseJson();

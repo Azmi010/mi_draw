@@ -591,6 +591,53 @@ class ExcalidrawLineElement extends ExcalidrawLinearElement {
   }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
 
   @override
+  ExcalidrawLineElement copyWithStyle({
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    Object? roundness = elementFieldUnset,
+  }) => copyWith(
+    strokeColor: strokeColor,
+    backgroundColor: backgroundColor,
+    fillStyle: fillStyle,
+    strokeWidth: strokeWidth,
+    strokeStyle: strokeStyle,
+    roughness: roughness,
+    opacity: opacity,
+    roundness: roundness,
+  );
+
+  @override
+  ExcalidrawLineElement duplicateWith({
+    required String id,
+    required double x,
+    required double y,
+    required int seed,
+    required int version,
+    required int versionNonce,
+    required int updated,
+    String? index,
+  }) => copyWith(
+    id: id,
+    x: x,
+    y: y,
+    seed: seed,
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    index: index,
+    isDeleted: false,
+    locked: false,
+    boundElements: null,
+    startBinding: null,
+    endBinding: null,
+  );
+
+  @override
   Map<String, Object?> toJson() {
     final result = toLinearJson();
     if (polygon != null) {
@@ -884,6 +931,53 @@ class ExcalidrawArrowElement extends ExcalidrawLinearElement {
     double? height,
     double? angle,
   }) => copyWith(x: x, y: y, width: width, height: height, angle: angle);
+
+  @override
+  ExcalidrawArrowElement copyWithStyle({
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    Object? roundness = elementFieldUnset,
+  }) => copyWith(
+    strokeColor: strokeColor,
+    backgroundColor: backgroundColor,
+    fillStyle: fillStyle,
+    strokeWidth: strokeWidth,
+    strokeStyle: strokeStyle,
+    roughness: roughness,
+    opacity: opacity,
+    roundness: roundness,
+  );
+
+  @override
+  ExcalidrawArrowElement duplicateWith({
+    required String id,
+    required double x,
+    required double y,
+    required int seed,
+    required int version,
+    required int versionNonce,
+    required int updated,
+    String? index,
+  }) => copyWith(
+    id: id,
+    x: x,
+    y: y,
+    seed: seed,
+    version: version,
+    versionNonce: versionNonce,
+    updated: updated,
+    index: index,
+    isDeleted: false,
+    locked: false,
+    boundElements: null,
+    startBinding: null,
+    endBinding: null,
+  );
 
   @override
   Map<String, Object?> toJson() {

@@ -5,22 +5,70 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/geometry/bounds.dart';
+import '../core/geometry/element_bounds.dart';
 import '../core/geometry/element_resize.dart';
 import '../core/geometry/element_rotate.dart';
 import '../core/geometry/viewport.dart';
 import '../core/hit_test/hit_test.dart';
 import '../core/model/app_state.dart';
+import '../core/model/binary_files.dart';
 import '../core/model/editor_state.dart';
+import '../core/model/element_enums.dart';
 import '../core/model/element_mutation.dart';
+import '../core/model/element_value_objects.dart';
 import '../core/model/excalidraw_element.dart';
 import '../core/model/point_2d.dart';
 import '../core/model/scene.dart';
+import '../core/model/shape_drawing.dart';
+import '../core/model/special_elements.dart';
+import '../core/serialization/clipboard_codec.dart';
 import '../core/serialization/scene_restore.dart';
+import 'excalidraw_font.dart';
 import 'image_painter.dart';
 import 'mi_draw_viewer.dart';
 import 'png_exporter.dart';
 import 'shape_cache.dart';
 import 'svg_exporter.dart';
+import 'text_painter.dart';
+
+/// Image payload returned by a user-supplied [MiDrawImagePicker] callback.
+class MiDrawPickedImage {
+  /// Creates a [MiDrawPickedImage] from raw [bytes] and [mimeType], or an
+  /// existing [dataUrl].
+  const MiDrawPickedImage({
+    required this.mimeType,
+    this.bytes,
+    this.dataUrl,
+    this.width,
+    this.height,
+    this.fileId,
+  }) : assert(
+         bytes != null || dataUrl != null,
+         'Either bytes or dataUrl must be provided.',
+       );
+
+  /// MIME type of the image (e.g. `'image/png'`, `'image/svg+xml'`).
+  final String mimeType;
+
+  /// Raw encoded image bytes (base64-encoded into a `dataURL` if [dataUrl] is
+  /// `null`).
+  final Uint8List? bytes;
+
+  /// Pre-encoded `data:<mimeType>;base64,...` URL.
+  final String? dataUrl;
+
+  /// Optional target width in scene units (auto-detected if `null`).
+  final double? width;
+
+  /// Optional target height in scene units (auto-detected if `null`).
+  final double? height;
+
+  /// Optional deterministic `fileId` (auto-generated if `null`).
+  final String? fileId;
+}
+
+/// Callback invoked by [MiDrawCanvas] when the user inserts an image.
+typedef MiDrawImagePicker = Future<MiDrawPickedImage?> Function();
 
 /// Controller for loading, inspecting, viewing, editing, and exporting an
 /// Excalidraw [Scene].
@@ -65,6 +113,7 @@ class MiDrawController extends ChangeNotifier {
 
   Scene _scene;
   EditorState _editorState;
+  ExcalidrawClipboardData? _internalClipboard;
   final math.Random? _random;
   final int Function()? _clock;
 
@@ -120,6 +169,9 @@ class MiDrawController extends ChangeNotifier {
 
   /// Default styling applied to newly created elements.
   EditorStyleState get currentStyle => _editorState.currentStyle;
+
+  /// Most recent [ExcalidrawClipboardData] copied or cut in this controller.
+  ExcalidrawClipboardData? get internalClipboard => _internalClipboard;
 
   /// Current viewport state from [viewportController].
   SceneViewport get viewport => viewportController.viewport;
@@ -467,6 +519,320 @@ class MiDrawController extends ChangeNotifier {
     setCurrentStyle(updater(_editorState.currentStyle));
   }
 
+  /// Updates `strokeColor` on [currentStyle] and applies it to all unlocked,
+  /// active [selectedElements].
+  List<ExcalidrawElement> setStrokeColor(
+    String strokeColor, {
+    bool bumpVersion = true,
+  }) =>
+      applyStyleToSelection(strokeColor: strokeColor, bumpVersion: bumpVersion);
+
+  /// Updates `backgroundColor` on [currentStyle] and applies it to all
+  /// unlocked, active [selectedElements].
+  List<ExcalidrawElement> setBackgroundColor(
+    String backgroundColor, {
+    bool bumpVersion = true,
+  }) => applyStyleToSelection(
+    backgroundColor: backgroundColor,
+    bumpVersion: bumpVersion,
+  );
+
+  /// Updates `fillStyle` on [currentStyle] and applies it to all unlocked,
+  /// active [selectedElements].
+  List<ExcalidrawElement> setFillStyle(
+    FillStyle fillStyle, {
+    bool bumpVersion = true,
+  }) => applyStyleToSelection(fillStyle: fillStyle, bumpVersion: bumpVersion);
+
+  /// Updates `strokeWidth` on [currentStyle] and applies it to all unlocked,
+  /// active [selectedElements].
+  List<ExcalidrawElement> setStrokeWidth(
+    double strokeWidth, {
+    bool bumpVersion = true,
+  }) {
+    if (!strokeWidth.isFinite || strokeWidth <= 0) {
+      throw ArgumentError.value(
+        strokeWidth,
+        'strokeWidth',
+        'Must be finite and positive.',
+      );
+    }
+    return applyStyleToSelection(
+      strokeWidth: strokeWidth,
+      bumpVersion: bumpVersion,
+    );
+  }
+
+  /// Updates `strokeStyle` on [currentStyle] and applies it to all unlocked,
+  /// active [selectedElements].
+  List<ExcalidrawElement> setStrokeStyle(
+    StrokeStyle strokeStyle, {
+    bool bumpVersion = true,
+  }) =>
+      applyStyleToSelection(strokeStyle: strokeStyle, bumpVersion: bumpVersion);
+
+  /// Updates `roughness` on [currentStyle] and applies it to all unlocked,
+  /// active [selectedElements].
+  List<ExcalidrawElement> setRoughness(
+    double roughness, {
+    bool bumpVersion = true,
+  }) {
+    if (!roughness.isFinite || roughness < 0) {
+      throw ArgumentError.value(
+        roughness,
+        'roughness',
+        'Must be finite and non-negative.',
+      );
+    }
+    return applyStyleToSelection(
+      roughness: roughness,
+      bumpVersion: bumpVersion,
+    );
+  }
+
+  /// Updates `opacity` (`0..100`) on [currentStyle] and applies it to all
+  /// unlocked, active [selectedElements].
+  List<ExcalidrawElement> setOpacity(int opacity, {bool bumpVersion = true}) =>
+      applyStyleToSelection(
+        opacity: opacity.clamp(0, 100),
+        bumpVersion: bumpVersion,
+      );
+
+  /// Updates `roundness` on [currentStyle] and applies it to all unlocked,
+  /// active [selectedElements].
+  ///
+  /// Pass `null` for sharp corners/edges.
+  List<ExcalidrawElement> setRoundness(
+    RoundnessType? roundness, {
+    bool bumpVersion = true,
+  }) => applyStyleToSelection(roundness: roundness, bumpVersion: bumpVersion);
+
+  /// Updates `fontFamily` on [currentStyle] and applies it (along with the
+  /// font's default `lineHeight` and re-measured bounds) to all unlocked,
+  /// active [ExcalidrawTextElement]s in [selectedElements].
+  List<ExcalidrawElement> setFontFamily(
+    int fontFamily, {
+    bool bumpVersion = true,
+  }) => applyTextStyleToSelection(
+    fontFamily: fontFamily,
+    bumpVersion: bumpVersion,
+  );
+
+  /// Updates `fontSize` on [currentStyle] and applies it (with re-measured
+  /// bounds) to all unlocked, active [ExcalidrawTextElement]s in
+  /// [selectedElements].
+  List<ExcalidrawElement> setFontSize(
+    double fontSize, {
+    bool bumpVersion = true,
+  }) {
+    if (!fontSize.isFinite || fontSize <= 0) {
+      throw ArgumentError.value(
+        fontSize,
+        'fontSize',
+        'Must be finite and positive.',
+      );
+    }
+    return applyTextStyleToSelection(
+      fontSize: fontSize,
+      bumpVersion: bumpVersion,
+    );
+  }
+
+  /// Updates `textAlign` on [currentStyle] and applies it to all unlocked,
+  /// active [ExcalidrawTextElement]s in [selectedElements].
+  List<ExcalidrawElement> setTextAlign(
+    TextAlign textAlign, {
+    bool bumpVersion = true,
+  }) =>
+      applyTextStyleToSelection(textAlign: textAlign, bumpVersion: bumpVersion);
+
+  /// Updates text properties on [currentStyle] and applies them to all
+  /// unlocked, active [ExcalidrawTextElement]s in [selectedElements].
+  ///
+  /// Re-measures element bounds when [fontFamily] or [fontSize] changes. Does
+  /// nothing and returns an empty list when [viewModeEnabled] is `true`.
+  List<ExcalidrawElement> applyTextStyleToSelection({
+    int? fontFamily,
+    double? fontSize,
+    TextAlign? textAlign,
+    bool bumpVersion = true,
+  }) {
+    if (viewModeEnabled) {
+      return const <ExcalidrawElement>[];
+    }
+
+    final nextStyle = _editorState.currentStyle.copyWith(
+      fontFamily: fontFamily,
+      fontSize: fontSize,
+      textAlign: textAlign,
+    );
+    final styleChanged = nextStyle != _editorState.currentStyle;
+
+    final targetIds = _editorState.selectedElementIds;
+    var sceneChanged = false;
+    final results = <ExcalidrawElement>[];
+
+    if (targetIds.isNotEmpty) {
+      final nextElements = <ExcalidrawElement>[
+        for (final element in _scene.elements)
+          if (targetIds.contains(element.id))
+            () {
+              if (element is! ExcalidrawTextElement ||
+                  element.locked ||
+                  element.isDeleted) {
+                results.add(element);
+                return element;
+              }
+              final mutated = mutateElement(
+                element,
+                (current) {
+                  final nextFontFamily = fontFamily ?? current.fontFamily;
+                  final nextFontSize = fontSize ?? current.fontSize;
+                  final nextTextAlign = textAlign ?? current.textAlign;
+                  final nextLineHeight = fontFamily != null
+                      ? defaultLineHeightForFontFamily(nextFontFamily)
+                      : current.lineHeight;
+                  var updated = current.copyWith(
+                    fontFamily: nextFontFamily,
+                    fontSize: nextFontSize,
+                    textAlign: nextTextAlign,
+                    lineHeight: nextLineHeight,
+                  );
+                  if (fontFamily != null || fontSize != null) {
+                    final measured = measureExcalidrawTextBounds(
+                      updated,
+                      updated.text,
+                    );
+                    updated = updated.copyWith(
+                      x: measured.x,
+                      width: measured.width,
+                      height: measured.height,
+                    );
+                  }
+                  return updated;
+                },
+                bumpVersion: bumpVersion,
+                random: _random,
+                now: _clock,
+              );
+              if (!identical(mutated, element) && mutated != element) {
+                sceneChanged = true;
+              }
+              results.add(mutated);
+              return mutated;
+            }()
+          else
+            element,
+      ];
+      if (sceneChanged) {
+        _scene = _scene.copyWith(elements: nextElements);
+      }
+    }
+
+    if (styleChanged) {
+      _editorState = _editorState.copyWith(currentStyle: nextStyle);
+    }
+
+    if (styleChanged || sceneChanged) {
+      notifyListeners();
+    }
+
+    return List<ExcalidrawElement>.unmodifiable(results);
+  }
+
+  /// Updates style properties on [currentStyle] and applies them to all
+  /// unlocked, active [selectedElements] in a single notification batch.
+  ///
+  /// Does nothing and returns an empty list when [viewModeEnabled] is `true`.
+  List<ExcalidrawElement> applyStyleToSelection({
+    String? strokeColor,
+    String? backgroundColor,
+    FillStyle? fillStyle,
+    double? strokeWidth,
+    StrokeStyle? strokeStyle,
+    double? roughness,
+    int? opacity,
+    Object? roundness = elementFieldUnset,
+    bool bumpVersion = true,
+  }) {
+    if (viewModeEnabled) {
+      return const <ExcalidrawElement>[];
+    }
+
+    final nextStyle = _editorState.currentStyle.copyWith(
+      strokeColor: strokeColor,
+      backgroundColor: backgroundColor,
+      fillStyle: fillStyle,
+      strokeWidth: strokeWidth,
+      strokeStyle: strokeStyle,
+      roughness: roughness,
+      opacity: opacity,
+      roundness: identical(roundness, elementFieldUnset)
+          ? _editorState.currentStyle.roundness
+          : roundness as RoundnessType?,
+    );
+    final styleChanged = nextStyle != _editorState.currentStyle;
+
+    final elementRoundness = identical(roundness, elementFieldUnset)
+        ? elementFieldUnset
+        : (roundness == null
+              ? null
+              : Roundness(type: (roundness as RoundnessType).jsonValue));
+
+    final targetIds = _editorState.selectedElementIds;
+    var sceneChanged = false;
+    final results = <ExcalidrawElement>[];
+
+    if (targetIds.isNotEmpty) {
+      final nextElements = <ExcalidrawElement>[
+        for (final element in _scene.elements)
+          if (targetIds.contains(element.id))
+            () {
+              if (element.locked || element.isDeleted) {
+                results.add(element);
+                return element;
+              }
+              final mutated = mutateElement(
+                element,
+                (current) => current.copyWithStyle(
+                  strokeColor: strokeColor,
+                  backgroundColor: backgroundColor,
+                  fillStyle: fillStyle,
+                  strokeWidth: strokeWidth,
+                  strokeStyle: strokeStyle,
+                  roughness: roughness,
+                  opacity: opacity,
+                  roundness: elementRoundness,
+                ),
+                bumpVersion: bumpVersion,
+                random: _random,
+                now: _clock,
+              );
+              if (!identical(mutated, element) && mutated != element) {
+                sceneChanged = true;
+              }
+              results.add(mutated);
+              return mutated;
+            }()
+          else
+            element,
+      ];
+      if (sceneChanged) {
+        _scene = _scene.copyWith(elements: nextElements);
+      }
+    }
+
+    if (styleChanged) {
+      _editorState = _editorState.copyWith(currentStyle: nextStyle);
+    }
+
+    if (styleChanged || sceneChanged) {
+      notifyListeners();
+    }
+
+    return List<ExcalidrawElement>.unmodifiable(results);
+  }
+
   /// Updates [Scene.appState] using [updater] and notifies listeners.
   ///
   /// When [syncViewport] is `true`, updates [viewportController] scroll and
@@ -779,8 +1145,15 @@ class MiDrawController extends ChangeNotifier {
   /// Soft-deletes all active elements matching [elementIds], bumping their
   /// `version`, `versionNonce`, and `updated`, and removes them from selection.
   ///
-  /// Returns the soft-deleted elements.
-  List<ExcalidrawElement> deleteElements(Iterable<String> elementIds) {
+  /// Locked elements are skipped unless [includeLocked] is `true`. Does nothing
+  /// when [viewModeEnabled] is `true`. Returns the soft-deleted elements.
+  List<ExcalidrawElement> deleteElements(
+    Iterable<String> elementIds, {
+    bool includeLocked = false,
+  }) {
+    if (viewModeEnabled) {
+      return const <ExcalidrawElement>[];
+    }
     final targetIds = elementIds.toSet();
     if (targetIds.isEmpty) {
       return const <ExcalidrawElement>[];
@@ -790,7 +1163,9 @@ class MiDrawController extends ChangeNotifier {
     final deletedIds = <String>{};
     final nextElements = <ExcalidrawElement>[
       for (final element in _scene.elements)
-        if (targetIds.contains(element.id) && !element.isDeleted)
+        if (targetIds.contains(element.id) &&
+            !element.isDeleted &&
+            (includeLocked || !element.locked))
           () {
             final next = softDeleteElement(
               element,
@@ -821,6 +1196,319 @@ class MiDrawController extends ChangeNotifier {
     );
     notifyListeners();
     return List<ExcalidrawElement>.unmodifiable(deleted);
+  }
+
+  /// Soft-deletes all unlocked, active [selectedElements].
+  List<ExcalidrawElement> deleteSelectedElements() =>
+      deleteElements(_editorState.selectedElementIds);
+
+  /// Duplicates all active elements matching [elementIds], offsetting each copy
+  /// by ([offsetX], [offsetY]) in scene coordinates.
+  ///
+  /// When [select] is `true` (the default), selects the newly created copies.
+  /// Does nothing and returns an empty list when [viewModeEnabled] is `true`.
+  List<ExcalidrawElement> duplicateElements(
+    Iterable<String> elementIds, {
+    double offsetX = 16,
+    double offsetY = 16,
+    bool select = true,
+  }) {
+    if (viewModeEnabled) {
+      return const <ExcalidrawElement>[];
+    }
+    final targetIds = elementIds.toSet();
+    if (targetIds.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+
+    final workingElements = List<ExcalidrawElement>.from(_scene.elements);
+    final duplicated = <ExcalidrawElement>[];
+    final nowMs = (_clock ?? () => DateTime.now().millisecondsSinceEpoch)();
+
+    for (final element in _scene.elements) {
+      if (!targetIds.contains(element.id) || element.isDeleted) {
+        continue;
+      }
+      final copy = element.duplicateWith(
+        id: generateElementId(random: _random),
+        x: element.x + offsetX,
+        y: element.y + offsetY,
+        seed: generateElementSeed(random: _random),
+        version: 1,
+        versionNonce: generateVersionNonce(random: _random),
+        updated: nowMs,
+        index: nextElementIndex(workingElements),
+      );
+      workingElements.add(copy);
+      duplicated.add(copy);
+    }
+
+    if (duplicated.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+
+    _scene = _scene.copyWith(elements: workingElements);
+    if (select) {
+      _editorState = _editorState.copyWith(
+        selectedElementIds: <String>{
+          for (final element in duplicated) element.id,
+        },
+        editingElementId: null,
+      );
+    }
+    notifyListeners();
+    return List<ExcalidrawElement>.unmodifiable(duplicated);
+  }
+
+  /// Duplicates all active [selectedElements] and selects the new copies.
+  List<ExcalidrawElement> duplicateSelectedElements({
+    double offsetX = 16,
+    double offsetY = 16,
+  }) => duplicateElements(
+    _editorState.selectedElementIds,
+    offsetX: offsetX,
+    offsetY: offsetY,
+  );
+
+  /// Copies all active elements matching [elementIds] into [internalClipboard]
+  /// and returns the resulting [ExcalidrawClipboardData], or `null` if empty.
+  ExcalidrawClipboardData? copyElements(Iterable<String> elementIds) {
+    final targetIds = elementIds.toSet();
+    if (targetIds.isEmpty) {
+      return null;
+    }
+    final copied = <ExcalidrawElement>[
+      for (final element in _scene.elements)
+        if (targetIds.contains(element.id) && !element.isDeleted) element,
+    ];
+    if (copied.isEmpty) {
+      return null;
+    }
+    final payload = ExcalidrawClipboardData.fromElements(
+      copied,
+      sceneFiles: _scene.files,
+    );
+    _internalClipboard = payload;
+    return payload;
+  }
+
+  /// Copies all active [selectedElements] into [internalClipboard].
+  ExcalidrawClipboardData? copySelectedElements() =>
+      copyElements(_editorState.selectedElementIds);
+
+  /// Copies all active [selectedElements] into [internalClipboard] and
+  /// soft-deletes unlocked ones.
+  ///
+  /// Returns `null` when [viewModeEnabled] is `true` or nothing is selected.
+  ExcalidrawClipboardData? cutSelectedElements() {
+    if (viewModeEnabled) {
+      return null;
+    }
+    final payload = copySelectedElements();
+    if (payload == null) {
+      return null;
+    }
+    deleteSelectedElements();
+    return payload;
+  }
+
+  /// Pastes elements from [data] (or [internalClipboard] when [data] is `null`)
+  /// into [scene], merging any embedded image files.
+  ///
+  /// When [centerAt] is provided, centers the pasted bounding box at
+  /// [centerAt]; otherwise offsets by ([offsetX], [offsetY]). Selects the
+  /// pasted elements when [select] is `true`.
+  List<ExcalidrawElement> pasteFromClipboardData(
+    ExcalidrawClipboardData? data, {
+    double offsetX = 16,
+    double offsetY = 16,
+    Point2D? centerAt,
+    bool select = true,
+  }) {
+    if (viewModeEnabled) {
+      return const <ExcalidrawElement>[];
+    }
+    final payload = data ?? _internalClipboard;
+    if (payload == null || payload.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+
+    var dx = offsetX;
+    var dy = offsetY;
+    if (centerAt != null) {
+      final bounds = getCommonBounds(payload.elements);
+      dx = centerAt.x - bounds.center.x;
+      dy = centerAt.y - bounds.center.y;
+    }
+
+    final workingElements = List<ExcalidrawElement>.from(_scene.elements);
+    final pasted = <ExcalidrawElement>[];
+    final nowMs = (_clock ?? () => DateTime.now().millisecondsSinceEpoch)();
+
+    for (final element in payload.elements) {
+      if (element.isDeleted) {
+        continue;
+      }
+      final copy = element.duplicateWith(
+        id: generateElementId(random: _random),
+        x: element.x + dx,
+        y: element.y + dy,
+        seed: generateElementSeed(random: _random),
+        version: 1,
+        versionNonce: generateVersionNonce(random: _random),
+        updated: nowMs,
+        index: nextElementIndex(workingElements),
+      );
+      workingElements.add(copy);
+      pasted.add(copy);
+    }
+
+    if (pasted.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+
+    var nextFiles = _scene.files;
+    if (payload.files.isNotEmpty) {
+      for (final file in payload.files.values) {
+        nextFiles = nextFiles.withFile(file);
+      }
+    }
+
+    _scene = _scene.copyWith(elements: workingElements, files: nextFiles);
+    if (select) {
+      _editorState = _editorState.copyWith(
+        selectedElementIds: <String>{for (final element in pasted) element.id},
+        editingElementId: null,
+      );
+    }
+    notifyListeners();
+    return List<ExcalidrawElement>.unmodifiable(pasted);
+  }
+
+  /// Parses [rawJson] as an `excalidraw/clipboard` payload and pastes its
+  /// elements into [scene].
+  ///
+  /// Returns an empty list if [rawJson] is not a valid `excalidraw/clipboard`
+  /// payload or if [viewModeEnabled] is `true`.
+  List<ExcalidrawElement> pasteFromClipboardJson(
+    String? rawJson, {
+    double offsetX = 16,
+    double offsetY = 16,
+    Point2D? centerAt,
+    bool select = true,
+  }) {
+    final parsed = ExcalidrawClipboardData.tryParse(rawJson);
+    if (parsed == null) {
+      return const <ExcalidrawElement>[];
+    }
+    return pasteFromClipboardData(
+      parsed,
+      offsetX: offsetX,
+      offsetY: offsetY,
+      centerAt: centerAt,
+      select: select,
+    );
+  }
+
+  /// Inserts an image from [picked] into [scene] and stores its binary payload
+  /// in [Scene.files].
+  ///
+  /// Pre-decodes the image in [imageCache] so natural dimensions are detected
+  /// when [MiDrawPickedImage.width] or [MiDrawPickedImage.height] is omitted,
+  /// scaling oversized images down to fit within [maxInitialDimension].
+  ///
+  /// Returns `null` when [viewModeEnabled] is `true`.
+  Future<ExcalidrawImageElement?> insertImage(
+    MiDrawPickedImage picked, {
+    Point2D? position,
+    Point2D? centerAt,
+    double maxInitialDimension = 400,
+    bool select = true,
+    bool switchToSelection = true,
+  }) async {
+    if (viewModeEnabled) {
+      return null;
+    }
+
+    final nowMs = (_clock ?? () => DateTime.now().millisecondsSinceEpoch)();
+    final fileId = picked.fileId ?? generateElementId(random: _random);
+    final dataUrl =
+        picked.dataUrl ??
+        'data:${picked.mimeType};base64,${base64Encode(picked.bytes!)}';
+    final file = BinaryFileData(
+      id: fileId,
+      mimeType: picked.mimeType,
+      dataURL: dataUrl,
+      created: nowMs,
+      lastRetrieved: nowMs,
+    );
+
+    double width;
+    double height;
+    if (picked.width != null && picked.height != null) {
+      width = picked.width!;
+      height = picked.height!;
+    } else {
+      final decoded = await imageCache.decodeAndCache(file);
+      if (decoded != null && decoded.width > 0 && decoded.height > 0) {
+        final rawW = decoded.width.toDouble();
+        final rawH = decoded.height.toDouble();
+        final maxSide = math.max(rawW, rawH);
+        final scale = maxSide > maxInitialDimension
+            ? maxInitialDimension / maxSide
+            : 1.0;
+        width = rawW * scale;
+        height = rawH * scale;
+      } else {
+        width = 200;
+        height = 200;
+      }
+    }
+
+    final double x;
+    final double y;
+    if (centerAt != null) {
+      x = centerAt.x - width / 2;
+      y = centerAt.y - height / 2;
+    } else if (position != null) {
+      x = position.x;
+      y = position.y;
+    } else {
+      final center = viewportController.viewport.sceneCenter;
+      x = center.x - width / 2;
+      y = center.y - height / 2;
+    }
+
+    final element = ExcalidrawImageElement(
+      id: generateElementId(random: _random),
+      fileId: fileId,
+      status: ImageStatus.saved,
+      x: x,
+      y: y,
+      width: width,
+      height: height,
+      opacity: _editorState.currentStyle.opacity,
+      seed: generateElementSeed(random: _random),
+      versionNonce: generateVersionNonce(random: _random),
+      updated: nowMs,
+      index: nextElementIndex(_scene.elements),
+    );
+
+    _scene = _scene.copyWith(
+      elements: <ExcalidrawElement>[..._scene.elements, element],
+      files: _scene.files.withFile(file),
+    );
+    _editorState = _editorState.copyWith(
+      selectedElementIds: select
+          ? <String>{element.id}
+          : _editorState.selectedElementIds,
+      editingElementId: select ? null : _editorState.editingElementId,
+      activeTool: switchToSelection && !_editorState.toolLocked
+          ? MiDrawTool.selection
+          : _editorState.activeTool,
+    );
+    notifyListeners();
+    return element;
   }
 
   void _updateEditorState(EditorState next) {

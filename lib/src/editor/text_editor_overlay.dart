@@ -10,6 +10,7 @@ import '../core/model/point_2d.dart';
 import '../core/model/special_elements.dart';
 import '../render/excalidraw_font.dart';
 import '../render/mi_draw_controller.dart';
+import '../render/text_painter.dart';
 
 /// Synchronized inline [EditableText] overlay for an [ExcalidrawTextElement].
 ///
@@ -62,45 +63,11 @@ class MiDrawTextOverlay extends StatefulWidget {
   static ({double x, double width, double height}) measureTextBounds(
     ExcalidrawTextElement element,
     String text,
-  ) {
-    final effectiveText = text.isEmpty ? ' ' : text;
-    final maxWidth = !element.autoResize && element.width > 0
-        ? math.max(12, element.width).toDouble()
-        : double.infinity;
-    final painter = TextPainter(
-      text: TextSpan(text: effectiveText, style: buildTextStyle(element)),
-      textAlign: _toFlutterTextAlign(element.textAlign),
-      textDirection: TextDirection.ltr,
-      strutStyle: StrutStyle.disabled,
-    )..layout(minWidth: 0, maxWidth: maxWidth);
-
-    final explicitLines = '\n'.allMatches(text).length + 1;
-    final wrappedLines = painter.computeLineMetrics().length;
-    final lineCount = element.autoResize
-        ? explicitLines
-        : math.max(explicitLines, wrappedLines);
-    final unscaledLineHeight = element.fontSize * element.lineHeight;
-    final newHeight = math.max(
-      unscaledLineHeight,
-      lineCount * unscaledLineHeight,
-    );
-
-    final rawWidth = painter.width;
-    painter.dispose();
-
-    final newWidth = element.autoResize
-        ? math.max(12, rawWidth).toDouble()
-        : math.max(12, element.width).toDouble();
-
-    final deltaW = newWidth - element.width;
-    final newX = switch (element.textAlign) {
-      model.TextAlign.center => element.x - deltaW / 2,
-      model.TextAlign.right => element.x - deltaW,
-      model.TextAlign.left => element.x,
-    };
-
-    return (x: newX, width: newWidth, height: newHeight);
-  }
+  ) => measureExcalidrawTextBounds(
+    element,
+    text,
+    color: _parseTextColor(element.strokeColor, element.opacity),
+  );
 
   /// Builds the shared [TextStyle] matching [ExcalidrawTextPainter].
   static TextStyle buildTextStyle(ExcalidrawTextElement element) =>

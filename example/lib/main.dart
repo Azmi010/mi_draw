@@ -373,6 +373,12 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
                           onPressed: () =>
                               _controller.setTool(MiDrawTool.freedraw),
                         ),
+                        _ToolButton(
+                          tooltip: 'Text',
+                          icon: Icons.title,
+                          selected: _controller.activeTool == MiDrawTool.text,
+                          onPressed: () => _controller.setTool(MiDrawTool.text),
+                        ),
                         const SizedBox(width: 4),
                         IconButton(
                           tooltip: _controller.isToolLocked

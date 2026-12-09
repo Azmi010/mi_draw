@@ -27,6 +27,7 @@ class ScenePainter extends CustomPainter {
     SceneViewport? viewport,
     bool paintBackground = true,
     bool paintGrid = true,
+    String? editingElementId,
   }) {
     final repaint = _SceneRepaintNotifier();
     return ScenePainter._(
@@ -36,6 +37,7 @@ class ScenePainter extends CustomPainter {
       viewport,
       paintBackground,
       paintGrid,
+      editingElementId,
       repaint,
     );
   }
@@ -47,6 +49,7 @@ class ScenePainter extends CustomPainter {
     this.viewport,
     this.paintBackground,
     this.paintGrid,
+    this.editingElementId,
     this._repaint,
   ) : super(repaint: _repaint);
 
@@ -67,6 +70,9 @@ class ScenePainter extends CustomPainter {
 
   /// Whether to paint the background grid when `gridModeEnabled` is true.
   final bool paintGrid;
+
+  /// Optional element ID currently being edited inline (skipped during paint).
+  final String? editingElementId;
 
   final _SceneRepaintNotifier _repaint;
 
@@ -98,7 +104,11 @@ class ScenePainter extends CustomPainter {
     }
 
     for (final element in elementsInZOrder(scene.elements)) {
-      if (element.isDeleted || !_isVisible(element, visibleBounds)) continue;
+      if (element.isDeleted ||
+          element.id == editingElementId ||
+          !_isVisible(element, visibleBounds)) {
+        continue;
+      }
       switch (element) {
         case ExcalidrawRectangleElement() ||
             ExcalidrawEllipseElement() ||
@@ -187,7 +197,8 @@ class ScenePainter extends CustomPainter {
       !identical(shapeCache, oldDelegate.shapeCache) ||
       viewport != oldDelegate.viewport ||
       paintBackground != oldDelegate.paintBackground ||
-      paintGrid != oldDelegate.paintGrid;
+      paintGrid != oldDelegate.paintGrid ||
+      editingElementId != oldDelegate.editingElementId;
 }
 
 Color? _parseColor(String value) {

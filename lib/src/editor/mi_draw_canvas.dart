@@ -18,6 +18,7 @@ import '../core/model/linear_elements.dart';
 import '../core/model/point_2d.dart';
 import '../core/model/shape_drawing.dart';
 import '../core/model/special_elements.dart';
+import '../render/excalidraw_font.dart';
 import '../render/free_draw_painter.dart';
 import '../render/linear_painter.dart';
 import '../render/mi_draw_controller.dart';
@@ -25,6 +26,7 @@ import '../render/scene_painter.dart';
 import '../render/shape_cache.dart';
 import '../render/shape_painter.dart';
 import 'canvas_gesture_router.dart';
+import 'text_editor_overlay.dart';
 
 /// Interactive Excalidraw canvas supporting pan, zoom, and shape/linear drawing
 /// with live preview.
@@ -110,6 +112,8 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   bool _didRotateElements = false;
   TransformHandleType? _hoveredHandle;
   double _hoveredSelectionAngle = 0;
+  final GlobalKey<MiDrawTextOverlayState> _textOverlayKey =
+      GlobalKey<MiDrawTextOverlayState>();
   bool _isHoveringElement = false;
 
   /// Currently grabbed transform handle, if any.
@@ -248,6 +252,10 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     if (widget.controller.viewModeEnabled) {
       return;
     }
+    if (widget.controller.editingElementId != null) {
+      _commitTextEditing();
+      return;
+    }
     final scenePt = Point2D(sample.scenePosition.dx, sample.scenePosition.dy);
     if (ShapeDrawingSession.supportsTool(tool)) {
       final draft = _shapeSession.start(
@@ -281,6 +289,8 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       setState(() {
         _previewElement = draft;
       });
+    } else if (tool == MiDrawTool.text) {
+      _startOrCreateTextEditing(scenePt);
     } else if (tool == MiDrawTool.selection) {
       _handleSelectionStart(scenePt, sample.kind);
     }
@@ -483,7 +493,13 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         );
         final byId = <String, ExcalidrawElement>{
           for (final element in resized)
-            if (!element.locked) element.id: element,
+            if (!element.locked)
+              element.id:
+                  element is ExcalidrawTextElement &&
+                      (_activeHandle == TransformHandleType.e ||
+                          _activeHandle == TransformHandleType.w)
+                  ? _remeasureTextHeightAfterHorizontalResize(element)
+                  : element,
         };
         if (byId.isNotEmpty) {
           widget.controller
@@ -743,6 +759,124 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   void _handleDoubleTap(CanvasGestureSample sample) {
     if (_linearSession.isActive && _linearSession.isMultiPoint) {
       _finishLinearMultiPoint();
+      return;
+    }
+    if (widget.controller.viewModeEnabled ||
+        widget.controller.activeTool != MiDrawTool.selection) {
+      return;
+    }
+    final scenePt = Point2D(sample.scenePosition.dx, sample.scenePosition.dy);
+    final hit = widget.controller.hitTestAtPoint(scenePt);
+    if (hit is ExcalidrawTextElement && !hit.locked) {
+      widget.controller.selectElement(hit.id);
+      widget.controller.setEditingElement(hit.id);
+    }
+  }
+
+  void _startOrCreateTextEditing(Point2D scenePt) {
+    final hit = widget.controller.hitTestAtPoint(scenePt);
+    if (hit is ExcalidrawTextElement && !hit.locked) {
+      widget.controller.selectElement(hit.id);
+      widget.controller.setEditingElement(hit.id);
+      return;
+    }
+
+    final style = widget.controller.currentStyle;
+    final lineHeight = defaultLineHeightForFontFamily(style.fontFamily);
+    final now = widget.clock?.call() ?? DateTime.now().millisecondsSinceEpoch;
+    final element = ExcalidrawTextElement(
+      id: generateElementId(random: widget.random),
+      x: scenePt.x,
+      y: scenePt.y,
+      width: 24,
+      height: style.fontSize * lineHeight,
+      strokeColor: style.strokeColor,
+      opacity: style.opacity,
+      fontSize: style.fontSize,
+      fontFamily: style.fontFamily,
+      textAlign: style.textAlign,
+      lineHeight: lineHeight,
+      seed: generateElementSeed(random: widget.random),
+      updated: now,
+      index: nextElementIndex(widget.controller.scene.elements),
+    );
+    widget.controller.addElement(element, select: true);
+    widget.controller.setEditingElement(element.id);
+  }
+
+  ExcalidrawTextElement _remeasureTextHeightAfterHorizontalResize(
+    ExcalidrawTextElement element,
+  ) {
+    final measured = MiDrawTextOverlay.measureTextBounds(element, element.text);
+    final deltaH = measured.height - element.height;
+    if (deltaH.abs() < 1e-6) {
+      return element;
+    }
+    final sinA = math.sin(element.angle);
+    final cosA = math.cos(element.angle);
+    final oldCenterX = element.x + element.width / 2.0;
+    final oldCenterY = element.y + element.height / 2.0;
+    final newCenterX = oldCenterX - sinA * (deltaH / 2.0);
+    final newCenterY = oldCenterY + cosA * (deltaH / 2.0);
+    return element.copyWith(
+      x: newCenterX - element.width / 2.0,
+      y: newCenterY - measured.height / 2.0,
+      height: measured.height,
+    );
+  }
+
+  void _handleTextOverlayChanged(String text) {
+    final editingId = widget.controller.editingElementId;
+    if (editingId == null) return;
+    final existing = widget.controller.getElementById(editingId);
+    if (existing is! ExcalidrawTextElement) return;
+    final measured = MiDrawTextOverlay.measureTextBounds(existing, text);
+    widget.controller.updateElement(
+      existing.id,
+      (current) => (current as ExcalidrawTextElement).copyWith(
+        x: measured.x,
+        width: measured.width,
+        height: measured.height,
+        text: text,
+        originalText: text,
+      ),
+    );
+  }
+
+  void _commitTextEditing() {
+    final editingId = widget.controller.editingElementId;
+    if (editingId == null) {
+      return;
+    }
+    final text = _textOverlayKey.currentState?.currentText;
+    final existing = widget.controller.getElementById(editingId);
+    widget.controller.setEditingElement(null);
+
+    if (existing is ExcalidrawTextElement && text != null) {
+      if (text.trim().isEmpty) {
+        widget.controller.deleteElements(<String>[existing.id]);
+      } else {
+        final measured = MiDrawTextOverlay.measureTextBounds(existing, text);
+        if (text != existing.text ||
+            measured.width != existing.width ||
+            measured.height != existing.height) {
+          widget.controller.updateElement(
+            existing.id,
+            (current) => (current as ExcalidrawTextElement).copyWith(
+              x: measured.x,
+              width: measured.width,
+              height: measured.height,
+              text: text,
+              originalText: text,
+            ),
+          );
+        }
+      }
+    }
+
+    if (!widget.controller.isToolLocked &&
+        widget.controller.activeTool == MiDrawTool.text) {
+      widget.controller.setTool(MiDrawTool.selection);
     }
   }
 
@@ -860,68 +994,103 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
           : 0.0;
       widget.controller.viewportController.syncViewportSize(width, height);
 
+      final editingId = widget.controller.editingElementId;
+      final editingElement = editingId == null
+          ? null
+          : widget.controller.getElementById(editingId);
+      final activeTextElement =
+          editingElement is ExcalidrawTextElement && !editingElement.isDeleted
+          ? editingElement
+          : null;
+
       return Focus(
         onKeyEvent: _handleKeyEvent,
         child: MouseRegion(
           cursor: _cursorForState(),
           onExit: _handleMouseExit,
-          child: MiDrawGestureSurface(
-            controller: widget.controller,
-            config: widget.gestureConfig,
-            focusNode: widget.focusNode,
-            autofocus: widget.autofocus,
-            clock: widget.clock,
-            callbacks: CanvasGestureCallbacks(
-              onActionStart: _handleActionStart,
-              onActionUpdate: _handleActionUpdate,
-              onActionEnd: _handleActionEnd,
-              onActionCancel: _handleActionCancel,
-              onDoubleTap: _handleDoubleTap,
-              onHover: _handleHover,
-              onPhaseChanged: _handlePhaseChanged,
-              onConflictDetected: widget.onConflictDetected,
-            ),
-            child: ClipRect(
-              clipBehavior: widget.clipBehavior,
-              child: Stack(
-                fit: StackFit.expand,
-                children: <Widget>[
-                  RepaintBoundary(
-                    child: CustomPaint(
-                      size: Size(width, height),
-                      painter: ScenePainter(
-                        widget.controller.scene,
-                        cache: widget.controller.imageCache,
-                        shapeCache: widget.controller.shapeCache,
-                        viewport: widget.controller.viewport,
+          child: Stack(
+            fit: StackFit.expand,
+            children: <Widget>[
+              MiDrawGestureSurface(
+                controller: widget.controller,
+                config: widget.gestureConfig,
+                focusNode: widget.focusNode,
+                autofocus: widget.autofocus,
+                clock: widget.clock,
+                callbacks: CanvasGestureCallbacks(
+                  onActionStart: _handleActionStart,
+                  onActionUpdate: _handleActionUpdate,
+                  onActionEnd: _handleActionEnd,
+                  onActionCancel: _handleActionCancel,
+                  onDoubleTap: _handleDoubleTap,
+                  onHover: _handleHover,
+                  onPhaseChanged: _handlePhaseChanged,
+                  onConflictDetected: widget.onConflictDetected,
+                ),
+                child: ClipRect(
+                  clipBehavior: widget.clipBehavior,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[
+                      RepaintBoundary(
+                        child: CustomPaint(
+                          size: Size(width, height),
+                          painter: ScenePainter(
+                            widget.controller.scene,
+                            cache: widget.controller.imageCache,
+                            shapeCache: widget.controller.shapeCache,
+                            viewport: widget.controller.viewport,
+                            editingElementId: activeTextElement?.id,
+                          ),
+                        ),
                       ),
-                    ),
+                      if (activeTextElement == null &&
+                          (widget.controller.hasSelection ||
+                              _marqueeBounds != null))
+                        CustomPaint(
+                          size: Size(width, height),
+                          painter: _SelectionOverlayPainter(
+                            selectedElements:
+                                widget.controller.selectedElements,
+                            viewport: widget.controller.viewport,
+                            marqueeBounds: _marqueeBounds,
+                            activeHandle: _activeHandle,
+                          ),
+                        ),
+                      if (_previewElement != null)
+                        CustomPaint(
+                          size: Size(width, height),
+                          painter: _InteractivePreviewPainter(
+                            previewElement: _previewElement!,
+                            viewport: widget.controller.viewport,
+                            previewCache: _previewCache,
+                            committedVertexCount: _linearSession.isMultiPoint
+                                ? _linearSession.committedPointCount
+                                : 0,
+                          ),
+                        ),
+                    ],
                   ),
-                  if (widget.controller.hasSelection || _marqueeBounds != null)
-                    CustomPaint(
-                      size: Size(width, height),
-                      painter: _SelectionOverlayPainter(
-                        selectedElements: widget.controller.selectedElements,
-                        viewport: widget.controller.viewport,
-                        marqueeBounds: _marqueeBounds,
-                        activeHandle: _activeHandle,
-                      ),
-                    ),
-                  if (_previewElement != null)
-                    CustomPaint(
-                      size: Size(width, height),
-                      painter: _InteractivePreviewPainter(
-                        previewElement: _previewElement!,
-                        viewport: widget.controller.viewport,
-                        previewCache: _previewCache,
-                        committedVertexCount: _linearSession.isMultiPoint
-                            ? _linearSession.committedPointCount
-                            : 0,
-                      ),
-                    ),
-                ],
+                ),
               ),
-            ),
+              if (activeTextElement != null)
+                ClipRect(
+                  clipBehavior: widget.clipBehavior,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: <Widget>[
+                      MiDrawTextOverlay(
+                        key: _textOverlayKey,
+                        controller: widget.controller,
+                        element: activeTextElement,
+                        viewportSize: Size(width, height),
+                        onChanged: _handleTextOverlayChanged,
+                        onCommit: _commitTextEditing,
+                      ),
+                    ],
+                  ),
+                ),
+            ],
           ),
         ),
       );

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/history/capture_update_action.dart';
 import '../core/model/element_enums.dart';
 import '../core/model/excalidraw_element.dart';
 import '../render/mi_draw_controller.dart';
@@ -280,7 +281,11 @@ class MiDrawStylePanel extends StatelessWidget {
                       opacity: activeOpacity,
                       isMixed: selected.isNotEmpty && activeOpacity == null,
                       disabled: disabled,
-                      onChanged: controller.setOpacity,
+                      onChanged: (value) => controller.setOpacity(
+                        value,
+                        captureUpdate: CaptureUpdateAction.eventually,
+                      ),
+                      onChangeEnd: (_) => controller.commitHistory(),
                     ),
                   ],
                 ),
@@ -464,12 +469,14 @@ class _OpacitySection extends StatelessWidget {
     required this.isMixed,
     required this.disabled,
     required this.onChanged,
+    required this.onChangeEnd,
   });
 
   final int? opacity;
   final bool isMixed;
   final bool disabled;
   final ValueChanged<int> onChanged;
+  final ValueChanged<double> onChangeEnd;
 
   @override
   Widget build(BuildContext context) {
@@ -509,6 +516,7 @@ class _OpacitySection extends StatelessWidget {
             max: 100,
             divisions: 20,
             onChanged: disabled ? null : (value) => onChanged(value.round()),
+            onChangeEnd: disabled ? null : onChangeEnd,
           ),
         ),
       ],

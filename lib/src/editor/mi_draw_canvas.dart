@@ -9,6 +9,7 @@ import '../core/geometry/element_bounds.dart';
 import '../core/geometry/element_resize.dart';
 import '../core/geometry/element_rotate.dart';
 import '../core/geometry/viewport.dart';
+import '../core/history/history.dart';
 import '../core/hit_test/hit_test.dart';
 import '../core/model/editor_state.dart';
 import '../core/model/excalidraw_element.dart';
@@ -121,6 +122,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   final GlobalKey<MiDrawTextOverlayState> _textOverlayKey =
       GlobalKey<MiDrawTextOverlayState>();
   bool _isHoveringElement = false;
+  bool _isCreatingNewText = false;
 
   /// Currently grabbed transform handle, if any.
   TransformHandleType? get activeTransformHandle => _activeHandle;
@@ -485,6 +487,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
             byId.keys,
             (current) => byId[current.id] ?? current,
             bumpVersion: false,
+            captureUpdate: CaptureUpdateAction.eventually,
           );
           _didRotateElements = true;
         }
@@ -516,6 +519,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
               byId.keys,
               (current) => byId[current.id] ?? current,
               bumpVersion: false,
+              captureUpdate: CaptureUpdateAction.eventually,
             );
           _didResizeElements = true;
         }
@@ -532,7 +536,10 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
           ..._marqueeBaseSelection,
           for (final element in matches) element.id,
         };
-        widget.controller.selectElements(nextIds);
+        widget.controller.selectElements(
+          nextIds,
+          captureUpdate: CaptureUpdateAction.eventually,
+        );
         setState(() {
           _marqueeBounds = bounds;
         });
@@ -540,16 +547,21 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         final totalDx = scenePt.x - _selectionPointerStart!.x;
         final totalDy = scenePt.y - _selectionPointerStart!.y;
         final snapshots = _moveInitialElements!;
-        widget.controller.updateElements(snapshots.keys, (current) {
-          final initial = snapshots[current.id];
-          if (initial == null) {
-            return current;
-          }
-          return current.copyWithPosition(
-            x: initial.x + totalDx,
-            y: initial.y + totalDy,
-          );
-        }, bumpVersion: false);
+        widget.controller.updateElements(
+          snapshots.keys,
+          (current) {
+            final initial = snapshots[current.id];
+            if (initial == null) {
+              return current;
+            }
+            return current.copyWithPosition(
+              x: initial.x + totalDx,
+              y: initial.y + totalDy,
+            );
+          },
+          bumpVersion: false,
+          captureUpdate: CaptureUpdateAction.eventually,
+        );
         _didMoveElements = true;
       }
     }
@@ -639,6 +651,8 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         if (movedIds.isNotEmpty) {
           widget.controller.bumpElementsVersion(movedIds);
         }
+      } else if (_isMarqueeCandidate && _selectionDidDrag) {
+        widget.controller.commitHistory();
       }
       _resetSelectionGestureState();
     }
@@ -670,6 +684,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
           snapshots.keys,
           (current) => snapshots[current.id] ?? current,
           bumpVersion: false,
+          captureUpdate: CaptureUpdateAction.eventually,
         );
       } else if (_didResizeElements && _resizeInitialElements != null) {
         final snapshots = <String, ExcalidrawElement>{
@@ -681,16 +696,22 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
             snapshots.keys,
             (current) => snapshots[current.id] ?? current,
             bumpVersion: false,
+            captureUpdate: CaptureUpdateAction.eventually,
           );
       } else if (_didMoveElements && _moveInitialElements != null) {
         final snapshots = _moveInitialElements!;
-        widget.controller.updateElements(snapshots.keys, (current) {
-          final initial = snapshots[current.id];
-          if (initial == null) {
-            return current;
-          }
-          return current.copyWithPosition(x: initial.x, y: initial.y);
-        }, bumpVersion: false);
+        widget.controller.updateElements(
+          snapshots.keys,
+          (current) {
+            final initial = snapshots[current.id];
+            if (initial == null) {
+              return current;
+            }
+            return current.copyWithPosition(x: initial.x, y: initial.y);
+          },
+          bumpVersion: false,
+          captureUpdate: CaptureUpdateAction.eventually,
+        );
       }
       _resetSelectionGestureState();
     }
@@ -776,6 +797,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     final scenePt = Point2D(sample.scenePosition.dx, sample.scenePosition.dy);
     final hit = widget.controller.hitTestAtPoint(scenePt);
     if (hit is ExcalidrawTextElement && !hit.locked) {
+      _isCreatingNewText = false;
       widget.controller.selectElement(hit.id);
       widget.controller.setEditingElement(hit.id);
     }
@@ -784,11 +806,13 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   void _startOrCreateTextEditing(Point2D scenePt) {
     final hit = widget.controller.hitTestAtPoint(scenePt);
     if (hit is ExcalidrawTextElement && !hit.locked) {
+      _isCreatingNewText = false;
       widget.controller.selectElement(hit.id);
       widget.controller.setEditingElement(hit.id);
       return;
     }
 
+    _isCreatingNewText = true;
     final style = widget.controller.currentStyle;
     final lineHeight = defaultLineHeightForFontFamily(style.fontFamily);
     final now = widget.clock?.call() ?? DateTime.now().millisecondsSinceEpoch;
@@ -808,7 +832,11 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       updated: now,
       index: nextElementIndex(widget.controller.scene.elements),
     );
-    widget.controller.addElement(element, select: true);
+    widget.controller.addElement(
+      element,
+      select: true,
+      captureUpdate: CaptureUpdateAction.eventually,
+    );
     widget.controller.setEditingElement(element.id);
   }
 
@@ -848,6 +876,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         text: text,
         originalText: text,
       ),
+      captureUpdate: CaptureUpdateAction.eventually,
     );
   }
 
@@ -858,11 +887,18 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     }
     final text = _textOverlayKey.currentState?.currentText;
     final existing = widget.controller.getElementById(editingId);
+    final wasCreatingNewText = _isCreatingNewText;
+    _isCreatingNewText = false;
     widget.controller.setEditingElement(null);
 
     if (existing is ExcalidrawTextElement && text != null) {
       if (text.trim().isEmpty) {
-        widget.controller.deleteElements(<String>[existing.id]);
+        widget.controller.deleteElements(
+          <String>[existing.id],
+          captureUpdate: wasCreatingNewText
+              ? CaptureUpdateAction.never
+              : CaptureUpdateAction.immediately,
+        );
       } else {
         final measured = MiDrawTextOverlay.measureTextBounds(existing, text);
         if (text != existing.text ||
@@ -877,8 +913,10 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
               text: text,
               originalText: text,
             ),
+            captureUpdate: CaptureUpdateAction.eventually,
           );
         }
+        widget.controller.commitHistory();
       }
     }
 
@@ -928,6 +966,17 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     final isPrimaryModifier =
         HardwareKeyboard.instance.isControlPressed ||
         HardwareKeyboard.instance.isMetaPressed;
+    if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyZ) {
+      final handled = HardwareKeyboard.instance.isShiftPressed
+          ? widget.controller.redo()
+          : widget.controller.undo();
+      return handled ? KeyEventResult.handled : KeyEventResult.ignored;
+    }
+    if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyY) {
+      return widget.controller.redo()
+          ? KeyEventResult.handled
+          : KeyEventResult.ignored;
+    }
     if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyV) {
       pasteFromClipboard();
       return KeyEventResult.handled;

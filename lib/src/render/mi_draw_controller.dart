@@ -9,6 +9,7 @@ import '../core/geometry/element_bounds.dart';
 import '../core/geometry/element_resize.dart';
 import '../core/geometry/element_rotate.dart';
 import '../core/geometry/viewport.dart';
+import '../core/history/history.dart';
 import '../core/hit_test/hit_test.dart';
 import '../core/model/app_state.dart';
 import '../core/model/binary_files.dart';
@@ -109,6 +110,10 @@ class MiDrawController extends ChangeNotifier {
       initialViewport:
           initialViewport ?? SceneViewport.fromAppState(_scene.appState),
     );
+    _store.updateSnapshot(_scene.elements, _currentObservedAppState());
+    _store.addListener((increment) {
+      _history.record(increment.elementsChange, increment.appStateChange);
+    });
   }
 
   Scene _scene;
@@ -116,6 +121,8 @@ class MiDrawController extends ChangeNotifier {
   ExcalidrawClipboardData? _internalClipboard;
   final math.Random? _random;
   final int Function()? _clock;
+  final Store _store = Store();
+  late final History _history = History(random: _random, now: _clock);
 
   /// Controller managing the viewer's pan, zoom, and fit-to-content state.
   late final MiDrawViewerController viewportController;
@@ -176,17 +183,112 @@ class MiDrawController extends ChangeNotifier {
   /// Current viewport state from [viewportController].
   SceneViewport get viewport => viewportController.viewport;
 
+  /// Whether at least one action is available to undo.
+  bool get canUndo => !viewModeEnabled && _history.canUndo;
+
+  /// Whether at least one action is available to redo.
+  bool get canRedo => !viewModeEnabled && _history.canRedo;
+
+  /// Number of entries currently on the undo stack.
+  int get undoStackLength => _history.undoStack.length;
+
+  /// Number of entries currently on the redo stack.
+  int get redoStackLength => _history.redoStack.length;
+
+  /// Commits any pending `CaptureUpdateAction.eventually` mutations as a
+  /// single undoable history entry.
+  void commitHistory() {
+    _store.captureIncrement(_scene.elements, _currentObservedAppState());
+  }
+
+  /// Clears all undo and redo history and re-synchronizes the store snapshot.
+  void clearHistory() {
+    _history.clear();
+    _store.updateSnapshot(_scene.elements, _currentObservedAppState());
+  }
+
+  /// Undoes the most recent visible change.
+  ///
+  /// Returns `true` if an undo step was applied, or `false` when
+  /// [viewModeEnabled] is `true` or [canUndo] is `false`.
+  bool undo() {
+    if (!canUndo) {
+      return false;
+    }
+    final result = _history.undo(
+      _scene.elements,
+      _currentObservedAppState(),
+      _store.snapshot,
+    );
+    if (result == null) {
+      return false;
+    }
+    _applyHistoryResult(result);
+    return true;
+  }
+
+  /// Redoes the most recent undone visible change.
+  ///
+  /// Returns `true` if a redo step was applied, or `false` when
+  /// [viewModeEnabled] is `true` or [canRedo] is `false`.
+  bool redo() {
+    if (!canRedo) {
+      return false;
+    }
+    final result = _history.redo(
+      _scene.elements,
+      _currentObservedAppState(),
+      _store.snapshot,
+    );
+    if (result == null) {
+      return false;
+    }
+    _applyHistoryResult(result);
+    return true;
+  }
+
+  void _applyHistoryResult(HistoryResult result) {
+    final prevById = <String, ExcalidrawElement>{
+      for (final element in _scene.elements) element.id: element,
+    };
+    for (final element in result.elements) {
+      final prev = prevById[element.id];
+      if (prev == null || prev.versionNonce != element.versionNonce) {
+        shapeCache.invalidateElement(element.id);
+      }
+    }
+    _scene = _scene.copyWith(
+      elements: result.elements,
+      appState: _scene.appState.copyWith(
+        viewBackgroundColor: result.appState.viewBackgroundColor,
+      ),
+    );
+    final nextSelected = <String>{
+      for (final entry in result.appState.selectedElementIds.entries)
+        if (entry.value) entry.key,
+    };
+    _editorState = _editorState.copyWith(
+      selectedElementIds: nextSelected,
+      editingElementId: null,
+    );
+    _store.updateSnapshot(_scene.elements, result.appState);
+    notifyListeners();
+  }
+
   /// Replaces the current [scene] and notifies listeners.
   ///
-  /// Clears any active selection and inline editing state. When [syncViewport]
-  /// is `true` (the default), updates [viewportController] scroll and zoom from
-  /// [Scene.appState] while preserving viewport dimensions.
+  /// Clears any active selection, inline editing state, and undo/redo history.
+  /// When [syncViewport] is `true` (the default), updates [viewportController]
+  /// scroll and zoom from [Scene.appState] while preserving viewport
+  /// dimensions.
   void loadScene(Scene scene, {bool syncViewport = true}) {
     _scene = scene;
     _editorState = _editorState.copyWith(
       selectedElementIds: const <String>{},
       editingElementId: null,
     );
+    _history.clear();
+    _store.updateSnapshot(_scene.elements, _currentObservedAppState());
     if (syncViewport) {
       final current = viewportController.viewport;
       viewportController.setViewport(
@@ -368,17 +470,24 @@ class MiDrawController extends ChangeNotifier {
   ///
   /// When [addToSelection] is `true`, keeps existing selected elements.
   /// Non-existent or soft-deleted element IDs are ignored.
-  void selectElement(String elementId, {bool addToSelection = false}) {
+  void selectElement(
+    String elementId, {
+    bool addToSelection = false,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
     if (!_isActiveElementId(elementId)) {
       if (!addToSelection) {
-        clearSelection();
+        clearSelection(captureUpdate: captureUpdate);
       }
       return;
     }
     final nextIds = addToSelection
         ? <String>{..._editorState.selectedElementIds, elementId}
         : <String>{elementId};
-    _updateEditorState(_editorState.copyWith(selectedElementIds: nextIds));
+    _updateEditorState(
+      _editorState.copyWith(selectedElementIds: nextIds),
+      captureUpdate: captureUpdate,
+    );
   }
 
   /// Selects all active elements matching [elementIds].
@@ -387,48 +496,71 @@ class MiDrawController extends ChangeNotifier {
   void selectElements(
     Iterable<String> elementIds, {
     bool addToSelection = false,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     final activeIds = _activeElementIdSet();
     final validIds = elementIds.where(activeIds.contains);
     final nextIds = addToSelection
         ? <String>{..._editorState.selectedElementIds, ...validIds}
         : validIds.toSet();
-    _updateEditorState(_editorState.copyWith(selectedElementIds: nextIds));
+    _updateEditorState(
+      _editorState.copyWith(selectedElementIds: nextIds),
+      captureUpdate: captureUpdate,
+    );
   }
 
   /// Removes [elementId] from the current selection.
-  void deselectElement(String elementId) {
+  void deselectElement(
+    String elementId, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
     if (!_editorState.selectedElementIds.contains(elementId)) {
       return;
     }
     final nextIds = Set<String>.from(_editorState.selectedElementIds)
       ..remove(elementId);
-    _updateEditorState(_editorState.copyWith(selectedElementIds: nextIds));
+    _updateEditorState(
+      _editorState.copyWith(selectedElementIds: nextIds),
+      captureUpdate: captureUpdate,
+    );
   }
 
   /// Toggles selection membership for [elementId].
-  void toggleElementSelection(String elementId) {
+  void toggleElementSelection(
+    String elementId, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
     if (_editorState.selectedElementIds.contains(elementId)) {
-      deselectElement(elementId);
+      deselectElement(elementId, captureUpdate: captureUpdate);
     } else {
-      selectElement(elementId, addToSelection: true);
+      selectElement(
+        elementId,
+        addToSelection: true,
+        captureUpdate: captureUpdate,
+      );
     }
   }
 
   /// Selects all active (non-deleted) elements in [scene].
-  void selectAll() {
+  void selectAll({
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
     _updateEditorState(
       _editorState.copyWith(selectedElementIds: _activeElementIdSet()),
+      captureUpdate: captureUpdate,
     );
   }
 
   /// Clears all selected elements.
-  void clearSelection() {
+  void clearSelection({
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
     if (_editorState.selectedElementIds.isEmpty) {
       return;
     }
     _updateEditorState(
       _editorState.copyWith(selectedElementIds: const <String>{}),
+      captureUpdate: captureUpdate,
     );
   }
 
@@ -592,11 +724,15 @@ class MiDrawController extends ChangeNotifier {
 
   /// Updates `opacity` (`0..100`) on [currentStyle] and applies it to all
   /// unlocked, active [selectedElements].
-  List<ExcalidrawElement> setOpacity(int opacity, {bool bumpVersion = true}) =>
-      applyStyleToSelection(
-        opacity: opacity.clamp(0, 100),
-        bumpVersion: bumpVersion,
-      );
+  List<ExcalidrawElement> setOpacity(
+    int opacity, {
+    bool bumpVersion = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) => applyStyleToSelection(
+    opacity: opacity.clamp(0, 100),
+    bumpVersion: bumpVersion,
+    captureUpdate: captureUpdate,
+  );
 
   /// Updates `roundness` on [currentStyle] and applies it to all unlocked,
   /// active [selectedElements].
@@ -656,6 +792,7 @@ class MiDrawController extends ChangeNotifier {
     double? fontSize,
     TextAlign? textAlign,
     bool bumpVersion = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     if (viewModeEnabled) {
       return const <ExcalidrawElement>[];
@@ -734,6 +871,9 @@ class MiDrawController extends ChangeNotifier {
     }
 
     if (styleChanged || sceneChanged) {
+      if (sceneChanged) {
+        _captureHistory(captureUpdate);
+      }
       notifyListeners();
     }
 
@@ -754,6 +894,7 @@ class MiDrawController extends ChangeNotifier {
     int? opacity,
     Object? roundness = elementFieldUnset,
     bool bumpVersion = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     if (viewModeEnabled) {
       return const <ExcalidrawElement>[];
@@ -827,6 +968,9 @@ class MiDrawController extends ChangeNotifier {
     }
 
     if (styleChanged || sceneChanged) {
+      if (sceneChanged) {
+        _captureHistory(captureUpdate);
+      }
       notifyListeners();
     }
 
@@ -840,6 +984,7 @@ class MiDrawController extends ChangeNotifier {
   void updateAppState(
     AppState Function(AppState current) updater, {
     bool syncViewport = false,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     final nextAppState = updater(_scene.appState);
     if (nextAppState == _scene.appState) {
@@ -856,6 +1001,7 @@ class MiDrawController extends ChangeNotifier {
         ),
       );
     }
+    _captureHistory(captureUpdate);
     notifyListeners();
   }
 
@@ -906,10 +1052,12 @@ class MiDrawController extends ChangeNotifier {
     ExcalidrawElement element, {
     bool bumpVersion = false,
     bool select = false,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) => addElements(
     <ExcalidrawElement>[element],
     bumpVersion: bumpVersion,
     select: select,
+    captureUpdate: captureUpdate,
   ).first;
 
   /// Appends [elements] to [scene] in a single batch and notifies listeners.
@@ -921,6 +1069,7 @@ class MiDrawController extends ChangeNotifier {
     Iterable<ExcalidrawElement> elements, {
     bool bumpVersion = false,
     bool select = false,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     final added = <ExcalidrawElement>[
       for (final element in elements)
@@ -942,6 +1091,7 @@ class MiDrawController extends ChangeNotifier {
       };
       _editorState = _editorState.copyWith(selectedElementIds: activeAddedIds);
     }
+    _captureHistory(captureUpdate);
     notifyListeners();
     return List<ExcalidrawElement>.unmodifiable(added);
   }
@@ -955,11 +1105,13 @@ class MiDrawController extends ChangeNotifier {
     String elementId,
     ExcalidrawElement Function(ExcalidrawElement current) updater, {
     bool bumpVersion = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     final updated = updateElements(
       <String>[elementId],
       updater,
       bumpVersion: bumpVersion,
+      captureUpdate: captureUpdate,
     );
     return updated.isEmpty ? null : updated.first;
   }
@@ -973,6 +1125,7 @@ class MiDrawController extends ChangeNotifier {
     Iterable<String> elementIds,
     ExcalidrawElement Function(ExcalidrawElement current) updater, {
     bool bumpVersion = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     final targetIds = elementIds.toSet();
     if (targetIds.isEmpty) {
@@ -1004,6 +1157,7 @@ class MiDrawController extends ChangeNotifier {
 
     if (changed) {
       _scene = _scene.copyWith(elements: nextElements);
+      _captureHistory(captureUpdate);
       notifyListeners();
     }
     return List<ExcalidrawElement>.unmodifiable(results);
@@ -1020,12 +1174,14 @@ class MiDrawController extends ChangeNotifier {
     required double dx,
     required double dy,
     bool bumpVersion = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) => updateElements(
     elementIds,
     (element) => element.locked || element.isDeleted
         ? element
         : translateElement(element, dx: dx, dy: dy),
     bumpVersion: bumpVersion,
+    captureUpdate: captureUpdate,
   );
 
   /// Translates all unlocked [selectedElements] by ([dx], [dy]) in scene
@@ -1034,11 +1190,13 @@ class MiDrawController extends ChangeNotifier {
     required double dx,
     required double dy,
     bool bumpVersion = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) => moveElements(
     _editorState.selectedElementIds,
     dx: dx,
     dy: dy,
     bumpVersion: bumpVersion,
+    captureUpdate: captureUpdate,
   );
 
   /// Resizes all unlocked [selectedElements] by dragging [handle] from
@@ -1050,6 +1208,7 @@ class MiDrawController extends ChangeNotifier {
     bool keepAspectRatio = false,
     bool fromCenter = false,
     bool bumpVersion = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     final initial = selectedElements;
     if (initial.isEmpty || !isResizeHandle(handle)) {
@@ -1070,6 +1229,7 @@ class MiDrawController extends ChangeNotifier {
       byId.keys,
       (current) => byId[current.id] ?? current,
       bumpVersion: bumpVersion,
+      captureUpdate: captureUpdate,
     );
   }
 
@@ -1087,6 +1247,7 @@ class MiDrawController extends ChangeNotifier {
     required Point2D currentPointer,
     bool snapAngle = false,
     bool bumpVersion = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     final initial = selectedElements;
     if (initial.isEmpty) {
@@ -1105,12 +1266,16 @@ class MiDrawController extends ChangeNotifier {
       byId.keys,
       (current) => byId[current.id] ?? current,
       bumpVersion: bumpVersion,
+      captureUpdate: captureUpdate,
     );
   }
 
   /// Increments `version`, mints a new `versionNonce`, and updates `updated`
   /// on all active elements matching [elementIds] in a single batch.
-  List<ExcalidrawElement> bumpElementsVersion(Iterable<String> elementIds) {
+  List<ExcalidrawElement> bumpElementsVersion(
+    Iterable<String> elementIds, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
     final targetIds = elementIds.toSet();
     if (targetIds.isEmpty) {
       return const <ExcalidrawElement>[];
@@ -1137,6 +1302,7 @@ class MiDrawController extends ChangeNotifier {
 
     if (changed) {
       _scene = _scene.copyWith(elements: nextElements);
+      _captureHistory(captureUpdate);
       notifyListeners();
     }
     return List<ExcalidrawElement>.unmodifiable(results);
@@ -1150,6 +1316,7 @@ class MiDrawController extends ChangeNotifier {
   List<ExcalidrawElement> deleteElements(
     Iterable<String> elementIds, {
     bool includeLocked = false,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     if (viewModeEnabled) {
       return const <ExcalidrawElement>[];
@@ -1194,6 +1361,7 @@ class MiDrawController extends ChangeNotifier {
       selectedElementIds: nextSelected,
       editingElementId: nextEditing,
     );
+    _captureHistory(captureUpdate);
     notifyListeners();
     return List<ExcalidrawElement>.unmodifiable(deleted);
   }
@@ -1212,6 +1380,7 @@ class MiDrawController extends ChangeNotifier {
     double offsetX = 16,
     double offsetY = 16,
     bool select = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     if (viewModeEnabled) {
       return const <ExcalidrawElement>[];
@@ -1256,6 +1425,7 @@ class MiDrawController extends ChangeNotifier {
         editingElementId: null,
       );
     }
+    _captureHistory(captureUpdate);
     notifyListeners();
     return List<ExcalidrawElement>.unmodifiable(duplicated);
   }
@@ -1324,6 +1494,7 @@ class MiDrawController extends ChangeNotifier {
     double offsetY = 16,
     Point2D? centerAt,
     bool select = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     if (viewModeEnabled) {
       return const <ExcalidrawElement>[];
@@ -1381,6 +1552,7 @@ class MiDrawController extends ChangeNotifier {
         editingElementId: null,
       );
     }
+    _captureHistory(captureUpdate);
     notifyListeners();
     return List<ExcalidrawElement>.unmodifiable(pasted);
   }
@@ -1507,17 +1679,47 @@ class MiDrawController extends ChangeNotifier {
           ? MiDrawTool.selection
           : _editorState.activeTool,
     );
+    _captureHistory(CaptureUpdateAction.immediately);
     notifyListeners();
     return element;
   }
 
-  void _updateEditorState(EditorState next) {
+  void _updateEditorState(
+    EditorState next, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
     if (next == _editorState) {
       return;
     }
+    final selectionChanged = !_setEquals(
+      next.selectedElementIds,
+      _editorState.selectedElementIds,
+    );
     _editorState = next;
+    if (selectionChanged) {
+      _captureHistory(captureUpdate);
+    }
     notifyListeners();
   }
+
+  ObservedAppState _currentObservedAppState() => ObservedAppState.fromStates(
+    appState: _scene.appState,
+    editorState: _editorState,
+  );
+
+  void _captureHistory(CaptureUpdateAction action) {
+    switch (action) {
+      case CaptureUpdateAction.immediately:
+        _store.captureIncrement(_scene.elements, _currentObservedAppState());
+      case CaptureUpdateAction.never:
+        _store.updateSnapshot(_scene.elements, _currentObservedAppState());
+      case CaptureUpdateAction.eventually:
+        break;
+    }
+  }
+
+  static bool _setEquals(Set<String> a, Set<String> b) =>
+      a.length == b.length && a.containsAll(b);
 
   Set<String> _activeElementIdSet() => <String>{
     for (final element in _scene.activeElements) element.id,

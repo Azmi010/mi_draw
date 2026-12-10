@@ -28,6 +28,9 @@ import '../render/scene_painter.dart';
 import '../render/shape_cache.dart';
 import '../render/shape_painter.dart';
 import 'canvas_gesture_router.dart';
+import 'mi_draw_config.dart';
+import 'mi_draw_mobile_toolbar.dart';
+import 'mi_draw_zoom_controls.dart';
 import 'text_editor_overlay.dart';
 
 /// Interactive Excalidraw canvas supporting pan, zoom, and shape/linear drawing
@@ -40,6 +43,7 @@ class MiDrawCanvas extends StatefulWidget {
   /// Creates a [MiDrawCanvas] bound to [controller].
   const MiDrawCanvas({
     required this.controller,
+    this.config,
     this.gestureConfig = const CanvasGestureConfig(),
     this.clipBehavior = Clip.hardEdge,
     this.focusNode,
@@ -55,6 +59,13 @@ class MiDrawCanvas extends StatefulWidget {
 
   /// Controller managing scene data, active tool, selection, and viewport.
   final MiDrawController controller;
+
+  /// Optional UI configuration controlling view-only mode, built-in toolbar
+  /// visibility, zoom controls, and color theme.
+  ///
+  /// When `null`, [MiDrawCanvas] renders only the interactive canvas without
+  /// built-in toolbar or zoom overlays.
+  final MiDrawConfig? config;
 
   /// Gesture arena and navigation configuration.
   final CanvasGestureConfig gestureConfig;
@@ -165,6 +176,26 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       clock: widget.clock,
     );
     _attachController(widget.controller);
+    _syncConfigToController();
+  }
+
+  void _syncConfigToController() {
+    final config = widget.config;
+    if (config == null) {
+      return;
+    }
+    if (widget.controller.viewModeEnabled != config.viewMode) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) {
+          return;
+        }
+        final latest = widget.config;
+        if (latest != null &&
+            widget.controller.viewModeEnabled != latest.viewMode) {
+          widget.controller.setViewMode(enabled: latest.viewMode);
+        }
+      });
+    }
   }
 
   @override
@@ -178,6 +209,10 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       _previewElement = null;
       _notifyMultiPoint(null);
       _attachController(widget.controller);
+    }
+    if (widget.config != oldWidget.config ||
+        widget.controller != oldWidget.controller) {
+      _syncConfigToController();
     }
     if (widget.random != oldWidget.random || widget.clock != oldWidget.clock) {
       _shapeSession = ShapeDrawingSession(
@@ -959,49 +994,198 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       }
       return KeyEventResult.ignored;
     }
-    if (widget.controller.editingElementId != null ||
-        widget.controller.viewModeEnabled) {
+    if (widget.controller.editingElementId != null) {
       return KeyEventResult.ignored;
     }
+
+    final keyboard = HardwareKeyboard.instance;
     final isPrimaryModifier =
-        HardwareKeyboard.instance.isControlPressed ||
-        HardwareKeyboard.instance.isMetaPressed;
-    if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyZ) {
-      final handled = HardwareKeyboard.instance.isShiftPressed
-          ? widget.controller.redo()
-          : widget.controller.undo();
-      return handled ? KeyEventResult.handled : KeyEventResult.ignored;
+        keyboard.isControlPressed || keyboard.isMetaPressed;
+    final isShift = keyboard.isShiftPressed;
+    final isAlt = keyboard.isAltPressed;
+    final key = event.logicalKey;
+
+    // Zoom & fit-to-content shortcuts (available even in viewModeEnabled).
+    if (isPrimaryModifier && !isAlt) {
+      if (key == LogicalKeyboardKey.equal ||
+          key == LogicalKeyboardKey.add ||
+          key == LogicalKeyboardKey.numpadAdd) {
+        widget.controller.zoomIn();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.minus ||
+          key == LogicalKeyboardKey.numpadSubtract) {
+        widget.controller.zoomOut();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.digit0 ||
+          key == LogicalKeyboardKey.numpad0) {
+        widget.controller.resetZoom();
+        return KeyEventResult.handled;
+      }
     }
-    if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyY) {
-      return widget.controller.redo()
-          ? KeyEventResult.handled
-          : KeyEventResult.ignored;
-    }
-    if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyV) {
-      pasteFromClipboard();
+    if (!isPrimaryModifier &&
+        !isAlt &&
+        isShift &&
+        (key == LogicalKeyboardKey.digit1 ||
+            key == LogicalKeyboardKey.exclamation)) {
+      widget.controller.fitToContent();
       return KeyEventResult.handled;
     }
+
+    if (widget.controller.viewModeEnabled) {
+      return KeyEventResult.ignored;
+    }
+
+    // Primary-modifier editing shortcuts.
+    if (isPrimaryModifier && !isAlt) {
+      if (key == LogicalKeyboardKey.keyZ) {
+        final handled = isShift
+            ? widget.controller.redo()
+            : widget.controller.undo();
+        return handled ? KeyEventResult.handled : KeyEventResult.ignored;
+      }
+      if (key == LogicalKeyboardKey.keyY) {
+        return widget.controller.redo()
+            ? KeyEventResult.handled
+            : KeyEventResult.ignored;
+      }
+      if (key == LogicalKeyboardKey.keyA) {
+        widget.controller.selectAll();
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyV) {
+        pasteFromClipboard();
+        return KeyEventResult.handled;
+      }
+      if (widget.controller.hasSelection) {
+        if (key == LogicalKeyboardKey.keyD) {
+          widget.controller.duplicateSelectedElements();
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.keyC) {
+          copySelectionToClipboard();
+          return KeyEventResult.handled;
+        }
+        if (key == LogicalKeyboardKey.keyX) {
+          cutSelectionToClipboard();
+          return KeyEventResult.handled;
+        }
+      }
+      return KeyEventResult.ignored;
+    }
+
+    // Escape: cancel preview, clear selection, or switch back to selection tool.
+    if (key == LogicalKeyboardKey.escape) {
+      if (_shapeSession.isActive ||
+          _linearSession.isActive ||
+          _freedrawSession.isActive) {
+        cancelDrawing();
+        return KeyEventResult.handled;
+      }
+      if (widget.controller.hasSelection) {
+        widget.controller.clearSelection();
+        return KeyEventResult.handled;
+      }
+      if (widget.controller.activeTool != MiDrawTool.selection) {
+        widget.controller.setTool(MiDrawTool.selection);
+        return KeyEventResult.handled;
+      }
+      return KeyEventResult.ignored;
+    }
+
+    // Single-key tool & lock shortcuts (no modifiers).
+    if (!isPrimaryModifier && !isAlt && !isShift) {
+      final toolShortcut = _toolForShortcutKey(key);
+      if (toolShortcut != null) {
+        widget.controller.setTool(toolShortcut);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.keyQ) {
+        widget.controller.setToolLocked(
+          locked: !widget.controller.isToolLocked,
+        );
+        return KeyEventResult.handled;
+      }
+    }
+
     if (!widget.controller.hasSelection) {
       return KeyEventResult.ignored;
     }
-    if (event.logicalKey == LogicalKeyboardKey.delete ||
-        event.logicalKey == LogicalKeyboardKey.backspace) {
+
+    // Selection editing shortcuts.
+    if (key == LogicalKeyboardKey.delete ||
+        key == LogicalKeyboardKey.backspace) {
       widget.controller.deleteSelectedElements();
       return KeyEventResult.handled;
     }
-    if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyD) {
-      widget.controller.duplicateSelectedElements();
-      return KeyEventResult.handled;
+    if ((key == LogicalKeyboardKey.enter ||
+            key == LogicalKeyboardKey.numpadEnter) &&
+        !isAlt) {
+      final selected = widget.controller.selectedElements;
+      if (selected.length == 1 &&
+          selected.single is ExcalidrawTextElement &&
+          !selected.single.locked) {
+        _isCreatingNewText = false;
+        widget.controller.setEditingElement(selected.single.id);
+        return KeyEventResult.handled;
+      }
     }
-    if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyC) {
-      copySelectionToClipboard();
-      return KeyEventResult.handled;
+    if (!isPrimaryModifier && !isAlt) {
+      final step = isShift ? 10.0 : 1.0;
+      if (key == LogicalKeyboardKey.arrowLeft) {
+        widget.controller.moveSelectedElements(dx: -step, dy: 0);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowRight) {
+        widget.controller.moveSelectedElements(dx: step, dy: 0);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowUp) {
+        widget.controller.moveSelectedElements(dx: 0, dy: -step);
+        return KeyEventResult.handled;
+      }
+      if (key == LogicalKeyboardKey.arrowDown) {
+        widget.controller.moveSelectedElements(dx: 0, dy: step);
+        return KeyEventResult.handled;
+      }
     }
-    if (isPrimaryModifier && event.logicalKey == LogicalKeyboardKey.keyX) {
-      cutSelectionToClipboard();
-      return KeyEventResult.handled;
-    }
+
     return KeyEventResult.ignored;
+  }
+
+  static MiDrawTool? _toolForShortcutKey(LogicalKeyboardKey key) {
+    if (key == LogicalKeyboardKey.keyV || key == LogicalKeyboardKey.digit1) {
+      return MiDrawTool.selection;
+    }
+    if (key == LogicalKeyboardKey.keyH) {
+      return MiDrawTool.hand;
+    }
+    if (key == LogicalKeyboardKey.keyR || key == LogicalKeyboardKey.digit2) {
+      return MiDrawTool.rectangle;
+    }
+    if (key == LogicalKeyboardKey.keyD || key == LogicalKeyboardKey.digit3) {
+      return MiDrawTool.diamond;
+    }
+    if (key == LogicalKeyboardKey.keyO || key == LogicalKeyboardKey.digit4) {
+      return MiDrawTool.ellipse;
+    }
+    if (key == LogicalKeyboardKey.keyA || key == LogicalKeyboardKey.digit5) {
+      return MiDrawTool.arrow;
+    }
+    if (key == LogicalKeyboardKey.keyL || key == LogicalKeyboardKey.digit6) {
+      return MiDrawTool.line;
+    }
+    if (key == LogicalKeyboardKey.keyP || key == LogicalKeyboardKey.digit7) {
+      return MiDrawTool.freedraw;
+    }
+    if (key == LogicalKeyboardKey.keyT || key == LogicalKeyboardKey.digit8) {
+      return MiDrawTool.text;
+    }
+    if (key == LogicalKeyboardKey.digit9) {
+      return MiDrawTool.image;
+    }
+    return null;
   }
 
   /// Invokes [MiDrawCanvas.onPickImage] and inserts the chosen image into the
@@ -1148,6 +1332,17 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
           editingElement is ExcalidrawTextElement && !editingElement.isDeleted
           ? editingElement
           : null;
+      final config = widget.config;
+      final platformBrightness =
+          MediaQuery.maybePlatformBrightnessOf(context) ??
+          Theme.of(context).brightness;
+      final effectiveScene = config == null
+          ? widget.controller.scene
+          : widget.controller.scene.copyWith(
+              appState: widget.controller.appState.copyWith(
+                theme: config.theme.resolveExcalidrawTheme(platformBrightness),
+              ),
+            );
 
       return Focus(
         onKeyEvent: _handleKeyEvent,
@@ -1182,7 +1377,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                         child: CustomPaint(
                           size: Size(width, height),
                           painter: ScenePainter(
-                            widget.controller.scene,
+                            effectiveScene,
                             cache: widget.controller.imageCache,
                             shapeCache: widget.controller.shapeCache,
                             viewport: widget.controller.viewport,
@@ -1236,12 +1431,62 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                     ],
                   ),
                 ),
+              if (config != null &&
+                  (config.showToolbar || config.showZoomControls))
+                ..._buildConfigOverlays(context, config, platformBrightness),
             ],
           ),
         ),
       );
     },
   );
+
+  List<Widget> _buildConfigOverlays(
+    BuildContext context,
+    MiDrawConfig config,
+    Brightness platformBrightness,
+  ) {
+    final brightness = config.theme.resolveBrightness(platformBrightness);
+    final baseScheme = Theme.of(context).colorScheme;
+    final overlayTheme = ThemeData(
+      useMaterial3: true,
+      brightness: brightness,
+      colorScheme: ColorScheme.fromSeed(
+        seedColor: baseScheme.primary,
+        brightness: brightness,
+      ),
+    );
+
+    return <Widget>[
+      if (config.showZoomControls)
+        Align(
+          alignment: config.zoomControlsAlignment,
+          child: Padding(
+            padding: config.overlayPadding,
+            child: Theme(
+              data: overlayTheme,
+              child: MiDrawZoomControls(controller: widget.controller),
+            ),
+          ),
+        ),
+      if (config.showToolbar)
+        Align(
+          alignment: config.toolbarAlignment,
+          child: Padding(
+            padding: config.overlayPadding,
+            child: Theme(
+              data: overlayTheme,
+              child: MiDrawMobileToolbar(
+                controller: widget.controller,
+                onPickImage: widget.onPickImage == null
+                    ? null
+                    : pickAndInsertImage,
+              ),
+            ),
+          ),
+        ),
+    ];
+  }
 }
 
 class _InteractivePreviewPainter extends CustomPainter {

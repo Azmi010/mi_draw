@@ -73,6 +73,24 @@ final svg = _controller.exportSvg();
 final pngBytes = await _controller.exportPng(scale: 2, background: true);
 ```
 
+### Editor Configuration & Theme
+
+Use `MiDrawCanvas` with `MiDrawConfig` to configure view-only mode, built-in
+toolbar/zoom overlays, and color theme (`MiDrawTheme.light`,
+`MiDrawTheme.dark`, or `MiDrawTheme.system`):
+
+```dart
+MiDrawCanvas(
+  controller: _controller,
+  config: const MiDrawConfig(
+    viewMode: false,
+    showToolbar: true,
+    showZoomControls: true,
+    theme: MiDrawTheme.system,
+  ),
+)
+```
+
 ## Architecture
 
 - `lib/src/core/`: Pure Dart models, JSON serialization/restoration, geometry,

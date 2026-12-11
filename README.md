@@ -98,7 +98,17 @@ MiDrawCanvas(
   `package:flutter` and `dart:ui`).
 - `lib/src/render/`: `CustomPainter` layers with lazy per-element `ShapeCache`,
   viewport culling, `MiDrawViewer`, `MiDrawController`, and PNG/SVG export.
-- `lib/src/editor/`: Reserved for editor tools in v0.2+.
+- `lib/src/editor/`: Interactive editor (`MiDrawCanvas`, `MiDrawConfig`,
+  `MiDrawTheme`, `MiDrawMobileToolbar`, `MiDrawStylePanel`, `MiDrawColorPanel`,
+  `MiDrawTextPanel`, `MiDrawZoomControls`, `MiDrawTextOverlay`, and explicit
+  gesture arena).
+
+### Desktop Keyboard Shortcuts
+
+`MiDrawCanvas` supports standard desktop shortcuts when not editing text:
+- **Tools:** `V`/`1` (selection), `H` (hand), `R`/`2` (rectangle), `D`/`3` (diamond), `O`/`4` (ellipse), `A`/`5` (arrow), `L`/`6` (line), `P`/`7` (freedraw), `T`/`8` (text), `9` (image), `Q` (tool lock).
+- **Edit & Selection:** `Ctrl/Cmd+Z` (undo), `Ctrl/Cmd+Shift+Z` / `Ctrl/Cmd+Y` (redo), `Ctrl/Cmd+A` (select all), `Ctrl/Cmd+C`/`X`/`V`/`D`, `Delete`/`Backspace`, `Arrow` nudge (`1` / `Shift+Arrow` `10`), `Enter` (edit selected text), `Escape` (cancel / deselect).
+- **View:** `Ctrl/Cmd + =/- /0` (zoom in/out/reset), `Shift+1` (fit to content).
 
 ## Requirements & Platform Support
 
@@ -109,7 +119,7 @@ MiDrawCanvas(
   server headers (optional `COOP`/`COEP` enables multi-threaded SkWasm).
 - **Desktop (`macOS`, `Windows`, `Linux`):** Best-effort support.
 
-## Format Compatibility & Known Limitations (v0.1)
+## Format Compatibility & Known Limitations (v0.2)
 
 - **Reference schema:** `@excalidraw/excalidraw@0.18.1` (`version: 2`,
   `VERSIONS.excalidraw = 2`). Unknown properties and unsupported element types
@@ -129,9 +139,10 @@ MiDrawCanvas(
     tight box clipping so fallback fonts wider than `Excalifont` do not wrap or
     clip unexpectedly.
 - **Deferred to later milestones:**
-  - Interactive editing, selection, and undo/redo (v0.2).
-  - Arrow-bound container text label positioning, elbow routing editing, groups,
-    frames clipping UI, and `.excalidrawlib` (v0.3).
+  - Arrow binding, elbow routing, container text labels, groups, frames
+    clipping UI, snapping, eraser, and `.excalidrawlib` (v0.3).
+  - Real-time sync (`onChange` deltas, `applyRemoteChanges`, `reconcile`) and
+    remote participant cursors (v0.4).
   - Linear element `getElementBounds` currently uses `points` directly rather
     than Rough.js curve/arrowhead ops.
 

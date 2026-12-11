@@ -1,6 +1,6 @@
 name: mi_draw
 description: "Native Flutter hand-drawn canvas package compatible with the Excalidraw format."
-version: 0.1.0
+version: 0.2.0
 repository: https://github.com/Azmi010/mi_draw
 issue_tracker: https://github.com/Azmi010/mi_draw/issues
 

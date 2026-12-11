@@ -335,6 +335,30 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
         title: const Text('mi_draw editor'),
         actions: [
           IconButton(
+            tooltip: 'Undo',
+            icon: const Icon(Icons.undo),
+            onPressed: _controller.canUndo ? _controller.undo : null,
+          ),
+          IconButton(
+            tooltip: 'Redo',
+            icon: const Icon(Icons.redo),
+            onPressed: _controller.canRedo ? _controller.redo : null,
+          ),
+          IconButton(
+            tooltip: 'Tema Gelap/Terang',
+            icon: Icon(
+              _controller.appState.theme == ExcalidrawTheme.dark
+                  ? Icons.light_mode
+                  : Icons.dark_mode,
+            ),
+            onPressed: () {
+              final next = _controller.appState.theme == ExcalidrawTheme.dark
+                  ? ExcalidrawTheme.light
+                  : ExcalidrawTheme.dark;
+              _controller.setTheme(next);
+            },
+          ),
+          IconButton(
             tooltip: 'Buka .excalidraw',
             icon: const Icon(Icons.folder_open),
             onPressed: _showOpenDialog,

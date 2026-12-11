@@ -13,6 +13,7 @@ Architectural decisions verified and locked at the end of **Phase 0 (`S0.0`–`S
 | [ADR-0005](0005-explicit-canvas-gesture-arena-and-text-overlay.md) | Explicit `OneSequenceGestureRecognizer` Arena & `EditableText` Overlay Sync | Accepted | `S0.10`, `S0.11` |
 | [ADR-0006](0006-sync-compatible-delta-history-and-schema-migration.md) | Sync-Compatible Property-Level Delta History & `restore` Migration Policy | Accepted | `S0.13`, `S0.14` |
 | [ADR-0007](0007-sdk-constraints-and-platform-renderer-support.md) | Minimum Flutter/Dart SDK Constraints & Web/Platform Renderer Support | Accepted | `S0.15` |
+| [ADR-0008](0008-editor-cache-and-ui-architecture-m2.md) | M2 Editor Rendering Cache, Gesture-Grouped History, & Optional UI Overlay Config | Accepted | M2 (`T2.26`–`T2.33`) |
 
 ## Phase 0 → M0 / M1 Gate Decision (`S0.16`)
 

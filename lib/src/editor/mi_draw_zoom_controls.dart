@@ -76,6 +76,8 @@ class MiDrawZoomControls extends StatelessWidget {
                       minHeight: 44,
                     ),
                     child: Center(
+                      widthFactor: 1,
+                      heightFactor: 1,
                       child: Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 6),
                         child: Text(

@@ -9,6 +9,9 @@ import '../core/rough/excalidraw_rough_adapter.dart';
 import '../core/rough/rough_types.dart';
 import 'path_conversion.dart';
 
+final Paint _reusablePaint = Paint()..isAntiAlias = true;
+final Map<String, Color> _parsedColorCache = <String, Color>{};
+
 /// Paints rough.js [drawable] with style from [element].
 void paintDrawable(
   Canvas canvas,
@@ -22,9 +25,10 @@ void paintDrawable(
     element.strokeStyle,
     element.strokeWidth,
   );
+  final opacityFactor = element.opacity.clamp(0, 100) / 100.0;
   for (var i = 0; i < drawable.sets.length; i++) {
     final set = drawable.sets[i];
-    final paint = Paint()..isAntiAlias = true;
+    final paint = _reusablePaint;
     var pathToDraw = paths[i];
     switch (set.type) {
       case OpSetType.path:
@@ -49,9 +53,7 @@ void paintDrawable(
           ..style = PaintingStyle.stroke
           ..strokeWidth = element.strokeWidth / 2;
     }
-    paint.color = paint.color.withValues(
-      alpha: paint.color.a * element.opacity.clamp(0, 100) / 100,
-    );
+    paint.color = paint.color.withValues(alpha: paint.color.a * opacityFactor);
     canvas.drawPath(pathToDraw, paint);
   }
 }
@@ -78,8 +80,18 @@ ui.Path _dashPath(ui.Path source, List<double> dashArray) {
 }
 
 Color _color(String value) {
+  final cached = _parsedColorCache[value];
+  if (cached != null) {
+    return cached;
+  }
   final hex = value.startsWith('#') ? value.substring(1) : value;
   final parsed = int.tryParse(hex, radix: 16);
-  if (parsed == null) return Colors.transparent;
-  return Color((hex.length == 6 ? 0xff000000 : 0) | parsed);
+  final color = parsed == null
+      ? Colors.transparent
+      : Color((hex.length == 6 ? 0xff000000 : 0) | parsed);
+  if (_parsedColorCache.length >= 128) {
+    _parsedColorCache.clear();
+  }
+  _parsedColorCache[value] = color;
+  return color;
 }

@@ -19,31 +19,44 @@ class FreeDrawPainter extends CustomPainter {
   /// Cache for generated paths.
   final ShapeCache cache;
 
+  /// Paints a single freedraw [element] onto [canvas] using [cache].
+  static void paintElement(
+    Canvas canvas,
+    ExcalidrawFreedrawElement element,
+    ShapeCache cache,
+  ) {
+    if (element.isDeleted || element.points.isEmpty) {
+      return;
+    }
+    final path = cache.pathFor(element, () {
+      final outline = getFreeDrawOutline(element);
+      if (outline.isEmpty) return Path();
+      return svgPathToPath(getFreeDrawSvgPath(outline));
+    });
+    if (path.getBounds().isEmpty) {
+      return;
+    }
+    saveElementTransform(canvas, element);
+    canvas
+      ..drawPath(
+        path,
+        Paint()
+          ..isAntiAlias = true
+          ..style = PaintingStyle.fill
+          ..color = _parseFreedrawColor(element.strokeColor)
+              .withValues(alpha: element.opacity.clamp(0, 100) / 100),
+      )
+      ..restore();
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     for (final element in elementsInZOrder(elements)) {
-      if (element.isDeleted || element.points.isEmpty) continue;
-      final path = cache.pathFor(element, () {
-        final outline = getFreeDrawOutline(element);
-        if (outline.isEmpty) return Path();
-        return svgPathToPath(getFreeDrawSvgPath(outline));
-      });
-      if (path.computeMetrics().isEmpty) continue;
-      saveElementTransform(canvas, element);
-      canvas
-        ..drawPath(
-          path,
-          Paint()
-            ..isAntiAlias = true
-            ..style = PaintingStyle.fill
-            ..color = _color(element.strokeColor)
-                .withValues(alpha: element.opacity.clamp(0, 100) / 100),
-        )
-        ..restore();
+      paintElement(canvas, element, cache);
     }
   }
 
-  Color _color(String value) {
+  static Color _parseFreedrawColor(String value) {
     final hex = value.startsWith('#') ? value.substring(1) : value;
     final parsed = int.tryParse(hex, radix: 16);
     if (parsed == null) return Colors.transparent;

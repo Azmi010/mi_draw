@@ -241,12 +241,26 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
 
   void _attachController(MiDrawController controller) {
     controller.addListener(_onControllerChanged);
-    controller.viewportController.addListener(_onControllerChanged);
+    controller.viewportController.addListener(_onViewportChanged);
   }
 
   void _detachController(MiDrawController controller) {
     controller.removeListener(_onControllerChanged);
-    controller.viewportController.removeListener(_onControllerChanged);
+    controller.viewportController.removeListener(_onViewportChanged);
+  }
+
+  void _onViewportChanged() {
+    if (!mounted) {
+      return;
+    }
+    // Only rebuild the widget tree on viewport changes when inline text
+    // editing is active or selection/marquee overlay needs transform sync.
+    if (widget.controller.editingElementId != null ||
+        widget.controller.hasSelection ||
+        _marqueeBounds != null ||
+        _previewElement != null) {
+      setState(() {});
+    }
   }
 
   void _onControllerChanged() {
@@ -1380,7 +1394,8 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                             effectiveScene,
                             cache: widget.controller.imageCache,
                             shapeCache: widget.controller.shapeCache,
-                            viewport: widget.controller.viewport,
+                            viewportProvider: () => widget.controller.viewport,
+                            repaint: widget.controller.viewportController,
                             editingElementId: activeTextElement?.id,
                           ),
                         ),

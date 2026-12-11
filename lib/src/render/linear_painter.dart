@@ -19,23 +19,36 @@ class LinearPainter extends CustomPainter {
   /// Cache for generated paths.
   final ShapeCache cache;
 
+  /// Paints a single linear [element] onto [canvas] using [cache].
+  static void paintElement(
+    Canvas canvas,
+    ExcalidrawLinearElement element,
+    ShapeCache cache,
+  ) {
+    if (element.isDeleted) {
+      return;
+    }
+    saveElementTransform(canvas, element);
+    final entry = cache.drawablesFor(
+      element,
+      () => generateElementDrawables(element),
+    );
+    for (var i = 0; i < entry.drawables.length; i++) {
+      paintDrawable(
+        canvas,
+        entry.drawables[i],
+        element,
+        fillColor: element.strokeColor,
+        cachedPaths: entry.paths[i],
+      );
+    }
+    canvas.restore();
+  }
+
   @override
   void paint(Canvas canvas, Size size) {
     for (final element in elementsInZOrder(elements)) {
-      if (element.isDeleted) continue;
-      saveElementTransform(canvas, element);
-      final drawables = generateElementDrawables(element);
-      final paths = cache.pathsFor(element, () => drawables);
-      for (var i = 0; i < drawables.length; i++) {
-        paintDrawable(
-          canvas,
-          drawables[i],
-          element,
-          fillColor: element.strokeColor,
-          cachedPaths: paths[i],
-        );
-      }
-      canvas.restore();
+      paintElement(canvas, element, cache);
     }
   }
 

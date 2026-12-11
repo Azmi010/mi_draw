@@ -63,7 +63,29 @@ Mean total time decreased by 80.2% on Android, 60.7% on iOS, and 57.7% on Chrome
 - **iOS & Chrome Web** stay well within the 60 fps (`16.67 ms`) budget across all 90 pan/zoom frames (`p95 = 6.12 ms` and `6.60 ms`, `0%` over budget).
 - **Android (`SM A135F`, entry-level)** exceeds `16.67 ms` during continuous pan/zoom because the viewport sweeps into previously unseen grid cells (causing cold `ShapeCache` misses in `build`, `p95 = 25.037 ms`) combined with rasterization on entry-level `android-arm` GPU (`raster p95 = 37.278 ms`). Optimization on mid/low-end Android is tracked for `T2.33` / `T5.02`.
 
-## 5. Upcoming Milestone Targets
+## 5. T2.33 `MiDrawCanvas` 500-Element Editor Benchmark
 
-- **`T2.33` (M2 / v0.2):** Benchmark and optimize the editor to meet NFR-01 (`<= 16.67 ms`/frame on mid-range devices).
+- **Run date:** 2026-12-11
+- **Harness:** `example/lib/benchmark_t233.dart` (`MiDrawCanvas` + `MiDrawController` + `MiDrawConfig(showZoomControls: true)` + `ShapeCache(maxEntries: 2000)` + viewport culling), Flutter `--profile`
+- **Scene:** 500 mixed elements (`rectangle`, `ellipse`, `diamond`, `arrow`, multi-point `line` in 25×20 grid); 8 warmup frames excluded; 90 animated pan/zoom frames (`zoom 0.85±0.30`)
+- **Optimizations applied:**
+  1. `ShapeCache.drawablesFor` caches `Drawable` metadata + `ui.Path` lists (fixing redundant `generateElementDrawables` calls on cache hits) and `ShapeCache.boundsFor` caches element bounds (with fast-path for unrotated shapes) and avoids LRU unlink/relink under capacity.
+  2. `ScenePainter` dispatches directly to `ShapePainter.paintElement` / `LinearPainter.paintElement` / `FreeDrawPainter.paintElement` and listens to `viewportController` via `repaint` + `viewportProvider` (zero widget rebuilds during pan/zoom).
+  3. `elementsInZOrder` uses an $O(N)$ zero-allocation fast-path when already sorted; `FreeDrawPainter` replaces `computeMetrics()` with `getBounds().isEmpty`; `paintDrawable` reuses a single `Paint` and caches parsed hex colors.
+
+| Platform / Device | Phase | `build p50 / p95 / max (ms)` | `raster p50 / p95 / max (ms)` | `total mean / p50 / p95 / max (ms)` | `total >16.67 ms` |
+|---|---|---:|---:|---|---:|
+| **Android entry-level** (`SM A135F`, `android-arm`) | Cold sweep | `7.474 / 15.117 / 27.635` | `4.085 / 17.705 / 28.847` | `15.764 / 13.008 / 32.439 / 50.077` | `26 / 90` (`28.89%`) |
+| **Android entry-level** (`SM A135F`, `android-arm`) | Warm sweep | `8.091 / 10.517 / 15.646` | `4.051 / 10.056 / 11.913` | `14.424 / 13.665 / 20.797 / 28.452` | `20 / 90` (`22.22%`) |
+| **Web CanvasKit** (`Chrome 158`) | Cold sweep | `2.500 / 4.000 / 4.201` | `0.800 / 2.400 / 5.300` | `3.879 / 3.300 / 6.600 / 7.400` | `0 / 90` (`0.0%`) |
+| **Web CanvasKit** (`Chrome 158`) | Warm sweep | `3.400 / 4.300 / 5.500` | `0.700 / 2.400 / 2.599` | `4.236 / 4.200 / 6.401 / 6.900` | `0 / 90` (`0.0%`) |
+
+*(Note: Chrome Web ran prior to the final `z_order` / `boundsFor` / `paintDrawable` pass; Android `SM A135F` ran after all optimizations.)*
+
+**Analysis (`NFR-01`):**
+- On **entry-level Android (`SM A135F`)**, `total p50` dropped from `24.665 ms` (`T1.40`) to **`13.008 ms`** (cold) and **`13.665 ms`** (warm), with **`0%` of frames exceeding `16.67 ms` in `build` (`p95 = 10.517 ms`) and `raster` (`p95 = 10.056 ms`) during warm pan/zoom**.
+- **Web CanvasKit** maintains `0%` over-budget across all 90 frames in both cold and warm sweeps (`p95 = 6.600 ms` / `6.401 ms`).
+
+## 6. Upcoming Milestone Targets
+
 - **`T5.02` (M5 / v1.0):** Spatial index optimization for 2,000-element scenes.

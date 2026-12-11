@@ -1,7 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/geometry/bounds.dart';
-import '../core/geometry/element_bounds.dart';
 import '../core/geometry/viewport.dart';
 import '../core/model/app_state.dart';
 import '../core/model/excalidraw_element.dart';
@@ -25,20 +24,27 @@ class ScenePainter extends CustomPainter {
     DecodedImageCache? cache,
     ShapeCache? shapeCache,
     SceneViewport? viewport,
+    SceneViewport Function()? viewportProvider,
+    Listenable? repaint,
     bool paintBackground = true,
     bool paintGrid = true,
     String? editingElementId,
   }) {
-    final repaint = _SceneRepaintNotifier();
+    final notifier = _SceneRepaintNotifier();
+    final mergedRepaint = repaint == null
+        ? notifier
+        : Listenable.merge(<Listenable>[notifier, repaint]);
     return ScenePainter._(
       scene,
       cache ?? DecodedImageCache.shared,
       shapeCache ?? ShapeCache.shared,
       viewport,
+      viewportProvider,
       paintBackground,
       paintGrid,
       editingElementId,
-      repaint,
+      notifier,
+      mergedRepaint,
     );
   }
 
@@ -47,11 +53,13 @@ class ScenePainter extends CustomPainter {
     this.cache,
     this.shapeCache,
     this.viewport,
+    this.viewportProvider,
     this.paintBackground,
     this.paintGrid,
     this.editingElementId,
     this._repaint,
-  ) : super(repaint: _repaint);
+    Listenable repaintListenable,
+  ) : super(repaint: repaintListenable);
 
   /// Scene to paint.
   final Scene scene;
@@ -64,6 +72,10 @@ class ScenePainter extends CustomPainter {
 
   /// Optional viewport override; defaults to [Scene.appState] scroll/zoom.
   final SceneViewport? viewport;
+
+  /// Optional live viewport reader used when repainting via `repaint` without
+  /// rebuilding the parent widget.
+  final SceneViewport Function()? viewportProvider;
 
   /// Whether to fill the canvas background color before painting elements.
   final bool paintBackground;
@@ -79,8 +91,12 @@ class ScenePainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final appState = scene.appState;
-    final activeViewport = (viewport ?? SceneViewport.fromAppState(appState))
-        .copyWith(width: size.width, height: size.height);
+    final resolvedViewport = viewportProvider?.call() ?? viewport;
+    final activeViewport =
+        (resolvedViewport ?? SceneViewport.fromAppState(appState)).copyWith(
+          width: size.width,
+          height: size.height,
+        );
     final isDark = appState.theme == ExcalidrawTheme.dark;
     final backgroundColor =
         _parseColor(appState.viewBackgroundColor) ??
@@ -113,17 +129,11 @@ class ScenePainter extends CustomPainter {
         case ExcalidrawRectangleElement() ||
             ExcalidrawEllipseElement() ||
             ExcalidrawDiamondElement():
-          ShapePainter(<ExcalidrawElement>[
-            element,
-          ], cache: shapeCache).paint(canvas, size);
+          ShapePainter.paintElement(canvas, element, shapeCache);
         case ExcalidrawLinearElement():
-          LinearPainter(<ExcalidrawLinearElement>[
-            element,
-          ], cache: shapeCache).paint(canvas, size);
+          LinearPainter.paintElement(canvas, element, shapeCache);
         case ExcalidrawFreedrawElement():
-          FreeDrawPainter(<ExcalidrawFreedrawElement>[
-            element,
-          ], cache: shapeCache).paint(canvas, size);
+          FreeDrawPainter.paintElement(canvas, element, shapeCache);
         case ExcalidrawTextElement():
           ExcalidrawTextPainter(<ExcalidrawTextElement>[element])
               .paint(canvas, size);
@@ -187,7 +197,7 @@ class ScenePainter extends CustomPainter {
   bool _isVisible(ExcalidrawElement element, Bounds viewport) {
     final padding =
         element.strokeWidth.abs() * 10 + element.roughness.abs() * 10;
-    return getElementBounds(element).expand(padding).intersects(viewport);
+    return shapeCache.boundsFor(element).expand(padding).intersects(viewport);
   }
 
   @override

@@ -7,3 +7,4 @@ export 'src/editor/mi_draw_style_panel.dart';
 export 'src/editor/mi_draw_text_panel.dart';
 export 'src/editor/mi_draw_zoom_controls.dart';
 export 'src/editor/text_editor_overlay.dart';
+export 'src/editor/tools/elbow_segment_editor.dart';

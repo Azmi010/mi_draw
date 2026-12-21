@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../arrow/elbow_shape.dart';
 import '../model/element_enums.dart';
 import '../model/element_value_objects.dart';
 import '../model/excalidraw_element.dart';
@@ -185,7 +186,9 @@ List<Drawable> generateElementDrawables(
         ? element.points
         : const <Point2D>[Point2D(0, 0)];
     final drawables = <Drawable>[
-      if (element.roundness != null)
+      if (element is ExcalidrawArrowElement && (element.elbowed ?? false))
+        generator.path(generateElbowArrowShape(points), options)
+      else if (element.roundness != null)
         generator.curve(points, options)
       else
         generator.linearPath(points, options),

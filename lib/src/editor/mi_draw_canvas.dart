@@ -4,6 +4,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/binding/binding.dart';
 import '../core/geometry/bounds.dart';
 import '../core/geometry/element_bounds.dart';
 import '../core/geometry/element_resize.dart';
@@ -12,6 +13,7 @@ import '../core/geometry/viewport.dart';
 import '../core/history/history.dart';
 import '../core/hit_test/hit_test.dart';
 import '../core/model/editor_state.dart';
+import '../core/model/element_enums.dart';
 import '../core/model/excalidraw_element.dart';
 import '../core/model/freedraw_drawing.dart';
 import '../core/model/linear_drawing.dart';
@@ -32,6 +34,7 @@ import 'mi_draw_config.dart';
 import 'mi_draw_mobile_toolbar.dart';
 import 'mi_draw_zoom_controls.dart';
 import 'text_editor_overlay.dart';
+import 'tools/elbow_segment_editor.dart';
 
 /// Interactive Excalidraw canvas supporting pan, zoom, and shape/linear drawing
 /// with live preview.
@@ -113,6 +116,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   late FreedrawDrawingSession _freedrawSession;
   final ShapeCache _previewCache = ShapeCache(maxEntries: 4);
   ExcalidrawElement? _previewElement;
+  List<ExcalidrawElement> _suggestedBindings = const <ExcalidrawElement>[];
   CanvasInteractionPhase _phase = CanvasInteractionPhase.idle;
   int? _lastMultiPointCount;
   Point2D? _selectionPointerStart;
@@ -331,8 +335,12 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         style: widget.controller.currentStyle,
         index: nextElementIndex(widget.controller.scene.elements),
       );
+      final nextBindings = tool == MiDrawTool.arrow
+          ? _computeSuggestedBindings(draft: draft)
+          : const <ExcalidrawElement>[];
       setState(() {
         _previewElement = draft;
+        _suggestedBindings = nextBindings;
       });
     } else if (tool == MiDrawTool.freedraw) {
       final isStylus = _isStylusKind(sample.kind);
@@ -495,8 +503,12 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         snapAngle: keyboard.isShiftPressed,
       );
       if (updated != null) {
+        final nextBindings = tool == MiDrawTool.arrow
+            ? _computeSuggestedBindings(draft: updated)
+            : const <ExcalidrawElement>[];
         setState(() {
           _previewElement = updated;
+          _suggestedBindings = nextBindings;
         });
       }
     } else if (_freedrawSession.isActive && tool == MiDrawTool.freedraw) {
@@ -532,12 +544,14 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
             if (!element.locked) element.id: element,
         };
         if (byId.isNotEmpty) {
-          widget.controller.updateElements(
-            byId.keys,
-            (current) => byId[current.id] ?? current,
-            bumpVersion: false,
-            captureUpdate: CaptureUpdateAction.eventually,
-          );
+          widget.controller
+            ..updateElements(
+              byId.keys,
+              (current) => byId[current.id] ?? current,
+              bumpVersion: false,
+              captureUpdate: CaptureUpdateAction.eventually,
+            )
+            ..updateBoundArrowsFor(byId.keys);
           _didRotateElements = true;
         }
       } else if (_activeHandle != null &&
@@ -562,6 +576,11 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                   : element,
         };
         if (byId.isNotEmpty) {
+          final previousSizes = <String, (double, double)>{
+            for (final id in byId.keys)
+              if (widget.controller.getElementById(id) case final cur?)
+                id: (cur.width, cur.height),
+          };
           widget.controller
             ..invalidateShapeCache(byId.keys)
             ..updateElements(
@@ -569,7 +588,8 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
               (current) => byId[current.id] ?? current,
               bumpVersion: false,
               captureUpdate: CaptureUpdateAction.eventually,
-            );
+            )
+            ..updateBoundArrowsFor(byId.keys, previousSizes: previousSizes);
           _didResizeElements = true;
         }
       } else if (_isMarqueeCandidate && _selectionDidDrag) {
@@ -596,21 +616,23 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         final totalDx = scenePt.x - _selectionPointerStart!.x;
         final totalDy = scenePt.y - _selectionPointerStart!.y;
         final snapshots = _moveInitialElements!;
-        widget.controller.updateElements(
-          snapshots.keys,
-          (current) {
-            final initial = snapshots[current.id];
-            if (initial == null) {
-              return current;
-            }
-            return current.copyWithPosition(
-              x: initial.x + totalDx,
-              y: initial.y + totalDy,
-            );
-          },
-          bumpVersion: false,
-          captureUpdate: CaptureUpdateAction.eventually,
-        );
+        widget.controller
+          ..updateElements(
+            snapshots.keys,
+            (current) {
+              final initial = snapshots[current.id];
+              if (initial == null) {
+                return current;
+              }
+              return current.copyWithPosition(
+                x: initial.x + totalDx,
+                y: initial.y + totalDy,
+              );
+            },
+            bumpVersion: false,
+            captureUpdate: CaptureUpdateAction.eventually,
+          )
+          ..updateBoundArrowsFor(snapshots.keys);
         _didMoveElements = true;
       }
     }
@@ -644,15 +666,25 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       if (result.completed != null) {
         setState(() {
           _previewElement = null;
+          _suggestedBindings = const <ExcalidrawElement>[];
         });
         _notifyMultiPoint(null);
-        widget.controller.addElement(result.completed!, select: true);
+        final completed = result.completed!;
+        if (completed is ExcalidrawArrowElement) {
+          widget.controller.addArrowWithBindings(completed, select: true);
+        } else {
+          widget.controller.addElement(completed, select: true);
+        }
         if (!widget.controller.isToolLocked) {
           widget.controller.setTool(MiDrawTool.selection);
         }
       } else {
+        final nextBindings = tool == MiDrawTool.arrow
+            ? _computeSuggestedBindings(draft: _linearSession.draftElement)
+            : const <ExcalidrawElement>[];
         setState(() {
           _previewElement = _linearSession.draftElement;
+          _suggestedBindings = nextBindings;
         });
         _notifyMultiPoint(
           result.isMultiPoint ? _linearSession.committedPointCount : null,
@@ -677,7 +709,14 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
               if (cur != initial) initial.id,
         ];
         if (rotatedIds.isNotEmpty) {
-          widget.controller.bumpElementsVersion(rotatedIds);
+          final boundArrowIds = _collectBoundArrowIds(
+            rotatedIds,
+            excluding: rotatedIds.toSet(),
+          );
+          widget.controller.bumpElementsVersion(<String>[
+            ...rotatedIds,
+            ...boundArrowIds,
+          ]);
         }
       } else if (_didResizeElements && _resizeInitialElements != null) {
         final resizedIds = <String>[
@@ -686,7 +725,14 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
               if (cur != initial) initial.id,
         ];
         if (resizedIds.isNotEmpty) {
-          widget.controller.bumpElementsVersion(resizedIds);
+          final boundArrowIds = _collectBoundArrowIds(
+            resizedIds,
+            excluding: resizedIds.toSet(),
+          );
+          widget.controller.bumpElementsVersion(<String>[
+            ...resizedIds,
+            ...boundArrowIds,
+          ]);
         }
       } else if (!_selectionDidDrag && _pendingNarrowSelectionId != null) {
         widget.controller.selectElement(_pendingNarrowSelectionId!);
@@ -698,7 +744,14 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                 entry.key,
         ];
         if (movedIds.isNotEmpty) {
-          widget.controller.bumpElementsVersion(movedIds);
+          final boundArrowIds = _collectBoundArrowIds(
+            movedIds,
+            excluding: movedIds.toSet(),
+          );
+          widget.controller.bumpElementsVersion(<String>[
+            ...movedIds,
+            ...boundArrowIds,
+          ]);
         }
       } else if (_isMarqueeCandidate && _selectionDidDrag) {
         widget.controller.commitHistory();
@@ -717,6 +770,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       _linearSession.cancel();
       setState(() {
         _previewElement = null;
+        _suggestedBindings = const <ExcalidrawElement>[];
       });
       _notifyMultiPoint(null);
     } else if (_freedrawSession.isActive) {
@@ -729,12 +783,14 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         final snapshots = <String, ExcalidrawElement>{
           for (final element in _rotateInitialElements!) element.id: element,
         };
-        widget.controller.updateElements(
-          snapshots.keys,
-          (current) => snapshots[current.id] ?? current,
-          bumpVersion: false,
-          captureUpdate: CaptureUpdateAction.eventually,
-        );
+        widget.controller
+          ..updateElements(
+            snapshots.keys,
+            (current) => snapshots[current.id] ?? current,
+            bumpVersion: false,
+            captureUpdate: CaptureUpdateAction.eventually,
+          )
+          ..updateBoundArrowsFor(snapshots.keys);
       } else if (_didResizeElements && _resizeInitialElements != null) {
         final snapshots = <String, ExcalidrawElement>{
           for (final element in _resizeInitialElements!) element.id: element,
@@ -746,21 +802,24 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
             (current) => snapshots[current.id] ?? current,
             bumpVersion: false,
             captureUpdate: CaptureUpdateAction.eventually,
-          );
+          )
+          ..updateBoundArrowsFor(snapshots.keys);
       } else if (_didMoveElements && _moveInitialElements != null) {
         final snapshots = _moveInitialElements!;
-        widget.controller.updateElements(
-          snapshots.keys,
-          (current) {
-            final initial = snapshots[current.id];
-            if (initial == null) {
-              return current;
-            }
-            return current.copyWithPosition(x: initial.x, y: initial.y);
-          },
-          bumpVersion: false,
-          captureUpdate: CaptureUpdateAction.eventually,
-        );
+        widget.controller
+          ..updateElements(
+            snapshots.keys,
+            (current) {
+              final initial = snapshots[current.id];
+              if (initial == null) {
+                return current;
+              }
+              return current.copyWithPosition(x: initial.x, y: initial.y);
+            },
+            bumpVersion: false,
+            captureUpdate: CaptureUpdateAction.eventually,
+          )
+          ..updateBoundArrowsFor(snapshots.keys);
       }
       _resetSelectionGestureState();
     }
@@ -774,11 +833,32 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         snapAngle: HardwareKeyboard.instance.isShiftPressed,
       );
       if (updated != null) {
+        final nextBindings = widget.controller.activeTool == MiDrawTool.arrow
+            ? _computeSuggestedBindings(draft: updated)
+            : const <ExcalidrawElement>[];
         setState(() {
           _previewElement = updated;
+          _suggestedBindings = nextBindings;
         });
       }
       return;
+    }
+
+    if (widget.controller.activeTool == MiDrawTool.arrow &&
+        !widget.controller.viewModeEnabled) {
+      final nextBindings = _computeSuggestedBindings(hoverPoint: scenePt);
+      if (!_sameElementIds(_suggestedBindings, nextBindings)) {
+        setState(() {
+          _suggestedBindings = nextBindings;
+        });
+      }
+      return;
+    }
+
+    if (_suggestedBindings.isNotEmpty) {
+      setState(() {
+        _suggestedBindings = const <ExcalidrawElement>[];
+      });
     }
 
     if (widget.controller.activeTool != MiDrawTool.selection ||
@@ -849,6 +929,14 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       _isCreatingNewText = false;
       widget.controller.selectElement(hit.id);
       widget.controller.setEditingElement(hit.id);
+    } else if (hit != null && isTextContainerEligible(hit)) {
+      final created = widget.controller.openOrCreateContainerText(
+        hit.id,
+        lineHeight: defaultLineHeightForFontFamily(
+          widget.controller.currentStyle.fontFamily,
+        ),
+      );
+      _isCreatingNewText = created != null && created.text.isEmpty;
     }
   }
 
@@ -982,14 +1070,116 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     final finalized = _linearSession.finishMultiPoint();
     setState(() {
       _previewElement = null;
+      _suggestedBindings = const <ExcalidrawElement>[];
     });
     _notifyMultiPoint(null);
     if (finalized != null) {
-      widget.controller.addElement(finalized, select: true);
+      if (finalized is ExcalidrawArrowElement) {
+        widget.controller.addArrowWithBindings(finalized, select: true);
+      } else {
+        widget.controller.addElement(finalized, select: true);
+      }
       if (switchToSelection && !widget.controller.isToolLocked) {
         widget.controller.setTool(MiDrawTool.selection);
       }
     }
+  }
+
+  List<ExcalidrawElement> _computeSuggestedBindings({
+    Point2D? hoverPoint,
+    ExcalidrawLinearElement? draft,
+  }) {
+    final elements = widget.controller.scene.elements;
+    final zoom = widget.controller.viewport.zoom;
+    if (draft == null) {
+      if (hoverPoint == null) {
+        return const <ExcalidrawElement>[];
+      }
+      final hovered = getHoveredElementForBinding(
+        hoverPoint,
+        elements,
+        zoom: zoom,
+      );
+      return hovered == null
+          ? const <ExcalidrawElement>[]
+          : <ExcalidrawElement>[hovered];
+    }
+
+    if (draft.points.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+    final excluded = <String>{draft.id};
+    final startPt = Point2D(
+      draft.x + draft.points.first.x,
+      draft.y + draft.points.first.y,
+    );
+    final startTarget = getHoveredElementForBinding(
+      startPt,
+      elements,
+      zoom: zoom,
+      excludedIds: excluded,
+    );
+
+    if (draft.points.length < 2) {
+      return startTarget == null
+          ? const <ExcalidrawElement>[]
+          : <ExcalidrawElement>[startTarget];
+    }
+
+    final endPt = Point2D(
+      draft.x + draft.points.last.x,
+      draft.y + draft.points.last.y,
+    );
+    final rawEndTarget = getHoveredElementForBinding(
+      endPt,
+      elements,
+      zoom: zoom,
+      excludedIds: excluded,
+    );
+    final endTarget =
+        (draft.points.length < 3 &&
+            startTarget != null &&
+            rawEndTarget?.id == startTarget.id)
+        ? null
+        : rawEndTarget;
+
+    return <ExcalidrawElement>[
+      ?startTarget,
+      if (endTarget != null && endTarget.id != startTarget?.id) endTarget,
+    ];
+  }
+
+  bool _sameElementIds(List<ExcalidrawElement> a, List<ExcalidrawElement> b) {
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].id != b[i].id) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  Set<String> _collectBoundArrowIds(
+    Iterable<String> elementIds, {
+    Set<String> excluding = const <String>{},
+  }) {
+    final ids = <String>{};
+    for (final id in elementIds) {
+      final element = widget.controller.getElementById(id);
+      final bound = element?.boundElements;
+      if (bound == null) {
+        continue;
+      }
+      for (final ref in bound) {
+        if (ref.boundType == BoundElementType.arrow &&
+            !excluding.contains(ref.id)) {
+          ids.add(ref.id);
+        }
+      }
+    }
+    return ids;
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
@@ -1402,7 +1592,8 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                       ),
                       if (activeTextElement == null &&
                           (widget.controller.hasSelection ||
-                              _marqueeBounds != null))
+                              _marqueeBounds != null ||
+                              _suggestedBindings.isNotEmpty))
                         CustomPaint(
                           size: Size(width, height),
                           painter: _SelectionOverlayPainter(
@@ -1411,6 +1602,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                             viewport: widget.controller.viewport,
                             marqueeBounds: _marqueeBounds,
                             activeHandle: _activeHandle,
+                            suggestedBindings: _suggestedBindings,
                           ),
                         ),
                       if (_previewElement != null)
@@ -1571,26 +1763,43 @@ class _SelectionOverlayPainter extends CustomPainter {
     required this.viewport,
     this.marqueeBounds,
     this.activeHandle,
+    this.suggestedBindings = const <ExcalidrawElement>[],
   });
 
   final List<ExcalidrawElement> selectedElements;
   final SceneViewport viewport;
   final Bounds? marqueeBounds;
   final TransformHandleType? activeHandle;
+  final List<ExcalidrawElement> suggestedBindings;
 
   static const Color _selectionColor = Color(0xff6965db);
   static const Color _handleFillColor = Color(0xffffffff);
   static const Color _marqueeFillColor = Color(0x146965db);
+  static const Color _bindingHighlightColor = Color(0x556965db);
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (selectedElements.isEmpty && marqueeBounds == null) {
+    if (selectedElements.isEmpty &&
+        marqueeBounds == null &&
+        suggestedBindings.isEmpty) {
       return;
     }
     canvas
       ..save()
       ..scale(viewport.zoom)
       ..translate(viewport.scrollX, viewport.scrollY);
+
+    if (suggestedBindings.isNotEmpty) {
+      final highlightPaint = Paint()
+        ..color = _bindingHighlightColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = bindingHighlightThickness / viewport.zoom
+        ..strokeJoin = StrokeJoin.round;
+      final pad = bindingHighlightOffset / viewport.zoom;
+      for (final target in suggestedBindings) {
+        _drawBindingHighlight(canvas, target, pad, highlightPaint);
+      }
+    }
 
     final strokePaint = Paint()
       ..color = _selectionColor
@@ -1719,6 +1928,54 @@ class _SelectionOverlayPainter extends CustomPainter {
         ..drawRect(marqueeRect, strokePaint);
     }
 
+    if (selectedElements.length == 1 &&
+        selectedElements.first is ExcalidrawArrowElement) {
+      final arrow = selectedElements.first as ExcalidrawArrowElement;
+      if (arrow.elbowed ?? false) {
+        paintElbowSegmentHandles(canvas, arrow, viewport);
+      }
+    }
+
+    canvas.restore();
+  }
+
+  void _drawBindingHighlight(
+    Canvas canvas,
+    ExcalidrawElement element,
+    double pad,
+    Paint paint,
+  ) {
+    final cx = element.x + element.width / 2;
+    final cy = element.y + element.height / 2;
+    canvas.save();
+    if (element.angle != 0) {
+      canvas
+        ..translate(cx, cy)
+        ..rotate(element.angle)
+        ..translate(-cx, -cy);
+    }
+
+    final rect = Rect.fromLTWH(
+      element.x - pad,
+      element.y - pad,
+      element.width + pad * 2,
+      element.height + pad * 2,
+    );
+    switch (element.type) {
+      case ExcalidrawElementType.ellipse:
+        canvas.drawOval(rect, paint);
+      case ExcalidrawElementType.diamond:
+        final path = Path()
+          ..moveTo(cx, rect.top)
+          ..lineTo(rect.right, cy)
+          ..lineTo(cx, rect.bottom)
+          ..lineTo(rect.left, cy)
+          ..close();
+        canvas.drawPath(path, paint);
+      default:
+        final radius = Radius.circular(pad * 2);
+        canvas.drawRRect(RRect.fromRectAndRadius(rect, radius), paint);
+    }
     canvas.restore();
   }
 
@@ -1727,11 +1984,17 @@ class _SelectionOverlayPainter extends CustomPainter {
     if (viewport != oldDelegate.viewport ||
         marqueeBounds != oldDelegate.marqueeBounds ||
         activeHandle != oldDelegate.activeHandle ||
-        selectedElements.length != oldDelegate.selectedElements.length) {
+        selectedElements.length != oldDelegate.selectedElements.length ||
+        suggestedBindings.length != oldDelegate.suggestedBindings.length) {
       return true;
     }
     for (var i = 0; i < selectedElements.length; i++) {
       if (selectedElements[i] != oldDelegate.selectedElements[i]) {
+        return true;
+      }
+    }
+    for (var i = 0; i < suggestedBindings.length; i++) {
+      if (suggestedBindings[i] != oldDelegate.suggestedBindings[i]) {
         return true;
       }
     }

@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../core/binding/binding.dart';
 import '../core/geometry/bounds.dart';
 import '../core/geometry/element_bounds.dart';
 import '../core/geometry/element_resize.dart';
@@ -18,6 +19,7 @@ import '../core/model/element_enums.dart';
 import '../core/model/element_mutation.dart';
 import '../core/model/element_value_objects.dart';
 import '../core/model/excalidraw_element.dart';
+import '../core/model/linear_elements.dart';
 import '../core/model/point_2d.dart';
 import '../core/model/scene.dart';
 import '../core/model/shape_drawing.dart';
@@ -1096,6 +1098,49 @@ class MiDrawController extends ChangeNotifier {
     return List<ExcalidrawElement>.unmodifiable(added);
   }
 
+  /// Binds [arrow] endpoints to any eligible target elements in [scene],
+  /// updates those targets' `boundElements`, and appends the bound arrow in
+  /// a single atomic history entry.
+  ExcalidrawArrowElement addArrowWithBindings(
+    ExcalidrawArrowElement arrow, {
+    bool bumpVersion = false,
+    bool select = false,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    final result = bindArrowToTargets(
+      arrow,
+      _scene.elements,
+      zoom: viewport.zoom,
+    );
+    var committedArrow = result.arrow;
+    if (bumpVersion) {
+      committedArrow = bumpElementVersion(
+        committedArrow,
+        random: _random,
+        now: _clock,
+      );
+    }
+
+    final nextElements = <ExcalidrawElement>[
+      for (final existing in _scene.elements)
+        if (result.updatedTargets[existing.id] case final updatedTarget?)
+          bumpElementVersion(updatedTarget, random: _random, now: _clock)
+        else
+          existing,
+      committedArrow,
+    ];
+
+    _scene = _scene.copyWith(elements: nextElements);
+    if (select && !committedArrow.isDeleted) {
+      _editorState = _editorState.copyWith(
+        selectedElementIds: <String>{committedArrow.id},
+      );
+    }
+    _captureHistory(captureUpdate);
+    notifyListeners();
+    return committedArrow;
+  }
+
   /// Applies [updater] to the element with [elementId] and updates [scene].
   ///
   /// When [bumpVersion] is `true` (the default) and the element changes,
@@ -1166,23 +1211,37 @@ class MiDrawController extends ChangeNotifier {
   /// Translates all unlocked, active elements matching [elementIds] by
   /// ([dx], [dy]) in scene coordinates.
   ///
-  /// Locked or soft-deleted elements are left unchanged. When [bumpVersion] is
-  /// `true` (the default), increments `version`, mints a new `versionNonce`,
-  /// and updates `updated` on each moved element.
+  /// Locked or soft-deleted elements are left unchanged. Bound arrows whose
+  /// target moved (and that are not themselves in [elementIds]) automatically
+  /// track the new target position. When [bumpVersion] is `true` (the default),
+  /// increments `version`, mints a new `versionNonce`, and updates `updated` on
+  /// each moved element and any updated bound arrow.
   List<ExcalidrawElement> moveElements(
     Iterable<String> elementIds, {
     required double dx,
     required double dy,
     bool bumpVersion = true,
     CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
-  }) => updateElements(
-    elementIds,
-    (element) => element.locked || element.isDeleted
-        ? element
-        : translateElement(element, dx: dx, dy: dy),
-    bumpVersion: bumpVersion,
-    captureUpdate: captureUpdate,
-  );
+  }) {
+    final targetIds = elementIds.toSet();
+    final moved = updateElements(
+      targetIds,
+      (element) => element.locked || element.isDeleted
+          ? element
+          : translateElement(element, dx: dx, dy: dy),
+      bumpVersion: bumpVersion,
+      captureUpdate: CaptureUpdateAction.eventually,
+    );
+    if (moved.isNotEmpty) {
+      _syncBoundArrowsAfterTransform(
+        targetIds,
+        bumpVersion: bumpVersion,
+        captureUpdate: CaptureUpdateAction.eventually,
+      );
+      _captureHistory(captureUpdate);
+    }
+    return moved;
+  }
 
   /// Translates all unlocked [selectedElements] by ([dx], [dy]) in scene
   /// coordinates.
@@ -1214,6 +1273,10 @@ class MiDrawController extends ChangeNotifier {
     if (initial.isEmpty || !isResizeHandle(handle)) {
       return const <ExcalidrawElement>[];
     }
+    final previousSizes = <String, (double, double)>{
+      for (final element in initial)
+        if (!element.locked) element.id: (element.width, element.height),
+    };
     final resized = resizeElements(
       initial,
       handle: handle,
@@ -1225,12 +1288,22 @@ class MiDrawController extends ChangeNotifier {
     final byId = <String, ExcalidrawElement>{
       for (final element in resized) element.id: element,
     };
-    return updateElements(
+    final updated = updateElements(
       byId.keys,
       (current) => byId[current.id] ?? current,
       bumpVersion: bumpVersion,
-      captureUpdate: captureUpdate,
+      captureUpdate: CaptureUpdateAction.eventually,
     );
+    if (updated.isNotEmpty) {
+      _syncBoundArrowsAfterTransform(
+        byId.keys,
+        previousSizes: previousSizes,
+        bumpVersion: bumpVersion,
+        captureUpdate: CaptureUpdateAction.eventually,
+      );
+      _captureHistory(captureUpdate);
+    }
+    return updated;
   }
 
   /// Invalidates cached [ShapeCache] paths for [elementIds].
@@ -1262,12 +1335,73 @@ class MiDrawController extends ChangeNotifier {
     final byId = <String, ExcalidrawElement>{
       for (final element in rotated) element.id: element,
     };
-    return updateElements(
+    final updated = updateElements(
       byId.keys,
       (current) => byId[current.id] ?? current,
       bumpVersion: bumpVersion,
-      captureUpdate: captureUpdate,
+      captureUpdate: CaptureUpdateAction.eventually,
     );
+    if (updated.isNotEmpty) {
+      _syncBoundArrowsAfterTransform(
+        byId.keys,
+        bumpVersion: bumpVersion,
+        captureUpdate: CaptureUpdateAction.eventually,
+      );
+      _captureHistory(captureUpdate);
+    }
+    return updated;
+  }
+
+  /// Recomputes bound arrows for all elements in [changedIds] and updates the
+  /// scene without changing history when [captureUpdate] is
+  /// [CaptureUpdateAction.eventually].
+  Set<String> updateBoundArrowsFor(
+    Iterable<String> changedIds, {
+    Set<String>? simultaneouslyUpdated,
+    Map<String, (double, double)>? previousSizes,
+    bool bumpVersion = false,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.eventually,
+  }) => _syncBoundArrowsAfterTransform(
+    changedIds,
+    simultaneouslyUpdated: simultaneouslyUpdated,
+    previousSizes: previousSizes,
+    bumpVersion: bumpVersion,
+    captureUpdate: captureUpdate,
+  );
+
+  Set<String> _syncBoundArrowsAfterTransform(
+    Iterable<String> changedIds, {
+    Set<String>? simultaneouslyUpdated,
+    Map<String, (double, double)>? previousSizes,
+    bool bumpVersion = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    final result = applyBoundElementsUpdates(
+      _scene.elements,
+      changedIds,
+      simultaneouslyUpdated: simultaneouslyUpdated,
+      previousSizes: previousSizes,
+      zoom: viewport.zoom,
+    );
+    if (result.updatedArrowIds.isEmpty) {
+      return const <String>{};
+    }
+
+    final nextElements = bumpVersion
+        ? <ExcalidrawElement>[
+            for (final el in result.elements)
+              if (result.updatedArrowIds.contains(el.id))
+                bumpElementVersion(el, random: _random, now: _clock)
+              else
+                el,
+          ]
+        : result.elements;
+
+    invalidateShapeCache(result.updatedArrowIds);
+    _scene = _scene.copyWith(elements: nextElements);
+    _captureHistory(captureUpdate);
+    notifyListeners();
+    return result.updatedArrowIds;
   }
 
   /// Increments `version`, mints a new `versionNonce`, and updates `updated`
@@ -1306,6 +1440,76 @@ class MiDrawController extends ChangeNotifier {
       notifyListeners();
     }
     return List<ExcalidrawElement>.unmodifiable(results);
+  }
+
+  /// Opens an existing bound label text on [containerId], or creates and
+  /// attaches a new centered [ExcalidrawTextElement] linked via `containerId`
+  /// and `boundElements`.
+  ///
+  /// Returns the bound text element, or `null` if [containerId] is not eligible.
+  ExcalidrawTextElement? openOrCreateContainerText(
+    String containerId, {
+    String initialText = '',
+    double? lineHeight,
+    bool startEditing = true,
+  }) {
+    if (viewModeEnabled) {
+      return null;
+    }
+    final byId = <String, ExcalidrawElement>{
+      for (final element in _scene.elements) element.id: element,
+    };
+    final container = byId[containerId];
+    if (container == null || !isTextContainerEligible(container)) {
+      return null;
+    }
+
+    final existing = getBoundTextElement(container, byId);
+    if (existing != null) {
+      if (startEditing) {
+        selectElement(existing.id);
+        setEditingElement(existing.id);
+      }
+      return existing;
+    }
+
+    final style = currentStyle;
+    final nowMs = (_clock ?? () => DateTime.now().millisecondsSinceEpoch)();
+    final textElement = createBoundTextElement(
+      container: container,
+      id: generateElementId(random: _random),
+      seed: generateElementSeed(random: _random),
+      updated: nowMs,
+      versionNonce: generateVersionNonce(random: _random),
+      text: initialText,
+      strokeColor: style.strokeColor,
+      fontSize: style.fontSize,
+      fontFamily: style.fontFamily,
+      lineHeight: lineHeight ?? 1.25,
+      opacity: style.opacity,
+      index: nextElementIndex(_scene.elements),
+    );
+    final updatedContainer = bumpElementVersion(
+      addBoundTextReference(container, textElement.id),
+      random: _random,
+      now: _clock,
+    );
+
+    final nextElements = <ExcalidrawElement>[
+      for (final el in _scene.elements)
+        if (el.id == container.id) updatedContainer else el,
+      textElement,
+    ];
+    _scene = _scene.copyWith(elements: nextElements);
+    if (startEditing) {
+      _editorState = _editorState.copyWith(
+        selectedElementIds: <String>{textElement.id},
+        editingElementId: textElement.id,
+      );
+    }
+    _captureHistory(CaptureUpdateAction.eventually);
+    notifyListeners();
+    return textElement;
   }
 
   /// Soft-deletes all active elements matching [elementIds], bumping their
@@ -1351,7 +1555,18 @@ class MiDrawController extends ChangeNotifier {
       return const <ExcalidrawElement>[];
     }
 
-    _scene = _scene.copyWith(elements: nextElements);
+    final cleanup = fixBindingsAfterDeletion(nextElements, deletedIds);
+    final finalElements = cleanup.affectedIds.isEmpty
+        ? nextElements
+        : <ExcalidrawElement>[
+            for (final element in cleanup.elements)
+              if (cleanup.affectedIds.contains(element.id))
+                bumpElementVersion(element, random: _random, now: _clock)
+              else
+                element,
+          ];
+
+    _scene = _scene.copyWith(elements: finalElements);
     final nextSelected = Set<String>.from(_editorState.selectedElementIds)
       ..removeAll(deletedIds);
     final nextEditing = deletedIds.contains(_editorState.editingElementId)
@@ -1391,15 +1606,18 @@ class MiDrawController extends ChangeNotifier {
     }
 
     final workingElements = List<ExcalidrawElement>.from(_scene.elements);
-    final duplicated = <ExcalidrawElement>[];
+    final originals = <ExcalidrawElement>[];
+    final copies = <ExcalidrawElement>[];
+    final origToNewId = <String, String>{};
     final nowMs = (_clock ?? () => DateTime.now().millisecondsSinceEpoch)();
 
     for (final element in _scene.elements) {
       if (!targetIds.contains(element.id) || element.isDeleted) {
         continue;
       }
+      final newId = generateElementId(random: _random);
       final copy = element.duplicateWith(
-        id: generateElementId(random: _random),
+        id: newId,
         x: element.x + offsetX,
         y: element.y + offsetY,
         seed: generateElementSeed(random: _random),
@@ -1409,12 +1627,23 @@ class MiDrawController extends ChangeNotifier {
         index: nextElementIndex(workingElements),
       );
       workingElements.add(copy);
-      duplicated.add(copy);
+      originals.add(element);
+      copies.add(copy);
+      origToNewId[element.id] = newId;
     }
 
-    if (duplicated.isEmpty) {
+    if (copies.isEmpty) {
       return const <ExcalidrawElement>[];
     }
+
+    final fixedCopies = fixBindingsAfterDuplication(
+      originals,
+      copies,
+      origToNewId,
+    );
+    final startIdx = workingElements.length - copies.length;
+    workingElements.replaceRange(startIdx, workingElements.length, fixedCopies);
+    final duplicated = fixedCopies;
 
     _scene = _scene.copyWith(elements: workingElements);
     if (select) {
@@ -1513,15 +1742,18 @@ class MiDrawController extends ChangeNotifier {
     }
 
     final workingElements = List<ExcalidrawElement>.from(_scene.elements);
-    final pasted = <ExcalidrawElement>[];
+    final originals = <ExcalidrawElement>[];
+    final copies = <ExcalidrawElement>[];
+    final origToNewId = <String, String>{};
     final nowMs = (_clock ?? () => DateTime.now().millisecondsSinceEpoch)();
 
     for (final element in payload.elements) {
       if (element.isDeleted) {
         continue;
       }
+      final newId = generateElementId(random: _random);
       final copy = element.duplicateWith(
-        id: generateElementId(random: _random),
+        id: newId,
         x: element.x + dx,
         y: element.y + dy,
         seed: generateElementSeed(random: _random),
@@ -1531,12 +1763,23 @@ class MiDrawController extends ChangeNotifier {
         index: nextElementIndex(workingElements),
       );
       workingElements.add(copy);
-      pasted.add(copy);
+      originals.add(element);
+      copies.add(copy);
+      origToNewId[element.id] = newId;
     }
 
-    if (pasted.isEmpty) {
+    if (copies.isEmpty) {
       return const <ExcalidrawElement>[];
     }
+
+    final fixedCopies = fixBindingsAfterDuplication(
+      originals,
+      copies,
+      origToNewId,
+    );
+    final startIdx = workingElements.length - copies.length;
+    workingElements.replaceRange(startIdx, workingElements.length, fixedCopies);
+    final pasted = fixedCopies;
 
     var nextFiles = _scene.files;
     if (payload.files.isNotEmpty) {

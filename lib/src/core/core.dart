@@ -1,3 +1,5 @@
+export 'arrow/arrow.dart';
+export 'binding/binding.dart';
 export 'freehand/freehand.dart';
 export 'geometry/geometry.dart';
 export 'history/history.dart';

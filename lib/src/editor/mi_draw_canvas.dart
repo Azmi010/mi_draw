@@ -121,6 +121,8 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   int? _lastMultiPointCount;
   Point2D? _selectionPointerStart;
   bool _selectionDidDrag = false;
+  bool _lastSelectionTapHadShift = false;
+  bool _prevSelectionTapHadShift = false;
   String? _pendingNarrowSelectionId;
   bool _isMarqueeCandidate = false;
   Bounds? _marqueeBounds;
@@ -364,6 +366,8 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   }
 
   void _handleSelectionStart(Point2D scenePt, PointerDeviceKind kind) {
+    _prevSelectionTapHadShift = _lastSelectionTapHadShift;
+    _lastSelectionTapHadShift = HardwareKeyboard.instance.isShiftPressed;
     _selectionPointerStart = scenePt;
     _selectionDidDrag = false;
     _pendingNarrowSelectionId = null;
@@ -920,7 +924,9 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       return;
     }
     if (widget.controller.viewModeEnabled ||
-        widget.controller.activeTool != MiDrawTool.selection) {
+        widget.controller.activeTool != MiDrawTool.selection ||
+        _lastSelectionTapHadShift ||
+        _prevSelectionTapHadShift) {
       return;
     }
     final scenePt = Point2D(sample.scenePosition.dx, sample.scenePosition.dy);

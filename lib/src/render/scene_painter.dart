@@ -1,13 +1,16 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../core/frame/frames.dart';
 import '../core/geometry/bounds.dart';
 import '../core/geometry/viewport.dart';
 import '../core/model/app_state.dart';
+import '../core/model/element_flags.dart';
 import '../core/model/excalidraw_element.dart';
 import '../core/model/linear_elements.dart';
 import '../core/model/scene.dart';
 import '../core/model/shape_elements.dart';
 import '../core/model/special_elements.dart';
+import 'frame_painter.dart';
 import 'free_draw_painter.dart';
 import 'image_painter.dart';
 import 'linear_painter.dart';
@@ -119,13 +122,34 @@ class ScenePainter extends CustomPainter {
       _paintGrid(canvas, visibleBounds, activeViewport.zoom, isDark);
     }
 
+    final framesById = getFramesById(scene.elements);
     for (final element in elementsInZOrder(scene.elements)) {
-      if (element.isDeleted ||
-          element.id == editingElementId ||
-          !_isVisible(element, visibleBounds)) {
+      if (element.isDeleted || element.id == editingElementId) {
         continue;
       }
+      final parentFrame = element.frameId != null
+          ? framesById[element.frameId]
+          : null;
+      if (parentFrame != null && !_isVisible(parentFrame, visibleBounds)) {
+        continue;
+      }
+      if (!_isVisible(element, visibleBounds)) {
+        continue;
+      }
+
+      if (parentFrame != null) {
+        canvas.save();
+        FramePainter.clipCanvasToFrame(canvas, parentFrame);
+      }
+
       switch (element) {
+        case ExcalidrawFrameElement():
+          FramePainter.paintElement(
+            canvas,
+            element,
+            zoom: activeViewport.zoom,
+            isDark: isDark,
+          );
         case ExcalidrawRectangleElement() ||
             ExcalidrawEllipseElement() ||
             ExcalidrawDiamondElement():
@@ -148,9 +172,72 @@ class ScenePainter extends CustomPainter {
         default:
           break;
       }
+
+      if (parentFrame != null) {
+        canvas.restore();
+      }
+
+      if (isSafeLinkUrl(element.link)) {
+        _paintLinkBadge(canvas, element, activeViewport.zoom, isDark);
+      }
     }
 
     canvas.restore();
+  }
+
+  void _paintLinkBadge(
+    Canvas canvas,
+    ExcalidrawElement element,
+    double zoom,
+    bool isDark,
+  ) {
+    final bounds = shapeCache.boundsFor(element);
+    final effectiveZoom = zoom > 0 ? zoom : 1.0;
+    final radius = 9.0 / effectiveZoom;
+    final center = Offset(
+      bounds.maxX - 2.0 / effectiveZoom,
+      bounds.minY + 2.0 / effectiveZoom,
+    );
+    final bgColor = isDark ? const Color(0xff2c2f59) : const Color(0xffe9e7fd);
+    final fgColor = isDark ? const Color(0xffb5b0ff) : const Color(0xff5b53d6);
+    canvas
+      ..drawCircle(
+        center,
+        radius,
+        Paint()
+          ..color = bgColor
+          ..style = PaintingStyle.fill,
+      )
+      ..drawCircle(
+        center,
+        radius,
+        Paint()
+          ..color = fgColor.withValues(alpha: 0.6)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.0 / effectiveZoom,
+      );
+    final iconSize = 10.0 / effectiveZoom;
+    final iconPaint = Paint()
+      ..color = fgColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.5 / effectiveZoom
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final half = iconSize * 0.4;
+    final topRight = Offset(center.dx + half, center.dy - half);
+    final bottomLeft = Offset(center.dx - half, center.dy + half);
+    canvas
+      ..drawLine(bottomLeft, topRight, iconPaint)
+      ..drawLine(
+        topRight,
+        Offset(topRight.dx - half * 1.1, topRight.dy),
+        iconPaint,
+      )
+      ..drawLine(
+        topRight,
+        Offset(topRight.dx, topRight.dy + half * 1.1),
+        iconPaint,
+      );
   }
 
   void _paintGrid(
@@ -195,8 +282,13 @@ class ScenePainter extends CustomPainter {
   }
 
   bool _isVisible(ExcalidrawElement element, Bounds viewport) {
+    final extraTop = element is ExcalidrawFrameElement
+        ? frameLabelFontSize * 3
+        : 0.0;
     final padding =
-        element.strokeWidth.abs() * 10 + element.roughness.abs() * 10;
+        element.strokeWidth.abs() * 10 +
+        element.roughness.abs() * 10 +
+        extraTop;
     return shapeCache.boundsFor(element).expand(padding).intersects(viewport);
   }
 

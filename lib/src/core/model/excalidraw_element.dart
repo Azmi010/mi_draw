@@ -486,6 +486,12 @@ abstract class ExcalidrawElement {
   /// Returns a copy of this element with updated scene position ([x], [y]).
   ExcalidrawElement copyWithPosition({double? x, double? y});
 
+  /// Returns a copy of this element with updated [groupIds].
+  ExcalidrawElement copyWithGroupIds(List<String> groupIds);
+
+  /// Returns a copy of this element with updated fractional [index].
+  ExcalidrawElement copyWithIndex(String? index);
+
   /// Returns a copy of this element with updated geometry ([x], [y], [width],
   /// [height], [angle]).
   ExcalidrawElement copyWithGeometry({
@@ -778,6 +784,13 @@ class RawExcalidrawElement extends ExcalidrawElement {
   @override
   RawExcalidrawElement copyWithPosition({double? x, double? y}) =>
       copyWith(x: x, y: y);
+
+  @override
+  RawExcalidrawElement copyWithGroupIds(List<String> groupIds) =>
+      copyWith(groupIds: groupIds);
+
+  @override
+  RawExcalidrawElement copyWithIndex(String? index) => copyWith(index: index);
 
   @override
   RawExcalidrawElement copyWithGeometry({

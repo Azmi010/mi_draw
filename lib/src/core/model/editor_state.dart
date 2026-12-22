@@ -38,6 +38,9 @@ enum MiDrawTool {
   /// Insert image elements.
   image,
 
+  /// Draw frame containers that clip child elements.
+  frame,
+
   /// Erase elements on pointer drag.
   eraser;
 
@@ -186,10 +189,13 @@ class EditorState {
     this.activeTool = MiDrawTool.selection,
     this.toolLocked = false,
     Set<String> selectedElementIds = const <String>{},
+    Set<String> selectedGroupIds = const <String>{},
+    this.editingGroupId,
     this.editingElementId,
     this.viewModeEnabled = false,
     this.currentStyle = const EditorStyleState(),
-  }) : selectedElementIds = Set<String>.unmodifiable(selectedElementIds);
+  }) : selectedElementIds = Set<String>.unmodifiable(selectedElementIds),
+       selectedGroupIds = Set<String>.unmodifiable(selectedGroupIds);
 
   /// Currently active editor tool.
   final MiDrawTool activeTool;
@@ -199,6 +205,12 @@ class EditorState {
 
   /// IDs of currently selected elements in the scene.
   final Set<String> selectedElementIds;
+
+  /// IDs of groups currently selected in full at the active nesting level.
+  final Set<String> selectedGroupIds;
+
+  /// ID of the group currently entered for nested selection/editing, or `null`.
+  final String? editingGroupId;
 
   /// ID of the element currently open in an inline editor (e.g. text), or `null`.
   final String? editingElementId;
@@ -220,6 +232,8 @@ class EditorState {
     MiDrawTool? activeTool,
     bool? toolLocked,
     Set<String>? selectedElementIds,
+    Set<String>? selectedGroupIds,
+    Object? editingGroupId = _editorFieldUnset,
     Object? editingElementId = _editorFieldUnset,
     bool? viewModeEnabled,
     EditorStyleState? currentStyle,
@@ -227,6 +241,10 @@ class EditorState {
     activeTool: activeTool ?? this.activeTool,
     toolLocked: toolLocked ?? this.toolLocked,
     selectedElementIds: selectedElementIds ?? this.selectedElementIds,
+    selectedGroupIds: selectedGroupIds ?? this.selectedGroupIds,
+    editingGroupId: identical(editingGroupId, _editorFieldUnset)
+        ? this.editingGroupId
+        : editingGroupId as String?,
     editingElementId: identical(editingElementId, _editorFieldUnset)
         ? this.editingElementId
         : editingElementId as String?,
@@ -241,6 +259,8 @@ class EditorState {
           other.activeTool == activeTool &&
           other.toolLocked == toolLocked &&
           _setEquals(other.selectedElementIds, selectedElementIds) &&
+          _setEquals(other.selectedGroupIds, selectedGroupIds) &&
+          other.editingGroupId == editingGroupId &&
           other.editingElementId == editingElementId &&
           other.viewModeEnabled == viewModeEnabled &&
           other.currentStyle == currentStyle);
@@ -250,6 +270,8 @@ class EditorState {
     activeTool,
     toolLocked,
     Object.hashAllUnordered(selectedElementIds),
+    Object.hashAllUnordered(selectedGroupIds),
+    editingGroupId,
     editingElementId,
     viewModeEnabled,
     currentStyle,

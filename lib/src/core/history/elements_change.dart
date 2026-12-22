@@ -278,9 +278,6 @@ class ElementsChange {
     }
     if (!element.isDeleted) {
       for (final key in delta.inserted.keys) {
-        if (key == 'index') {
-          continue;
-        }
         if (key == 'boundElements') {
           final merged = _applyBoundElementsDelta(
             curJson['boundElements'],

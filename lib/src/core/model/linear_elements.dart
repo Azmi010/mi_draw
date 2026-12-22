@@ -582,6 +582,13 @@ class ExcalidrawLineElement extends ExcalidrawLinearElement {
       copyWith(x: x, y: y);
 
   @override
+  ExcalidrawLineElement copyWithGroupIds(List<String> groupIds) =>
+      copyWith(groupIds: groupIds);
+
+  @override
+  ExcalidrawLineElement copyWithIndex(String? index) => copyWith(index: index);
+
+  @override
   ExcalidrawLineElement copyWithGeometry({
     double? x,
     double? y,
@@ -922,6 +929,13 @@ class ExcalidrawArrowElement extends ExcalidrawLinearElement {
   @override
   ExcalidrawArrowElement copyWithPosition({double? x, double? y}) =>
       copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawArrowElement copyWithGroupIds(List<String> groupIds) =>
+      copyWith(groupIds: groupIds);
+
+  @override
+  ExcalidrawArrowElement copyWithIndex(String? index) => copyWith(index: index);
 
   @override
   ExcalidrawArrowElement copyWithGeometry({

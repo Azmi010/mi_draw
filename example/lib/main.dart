@@ -6,6 +6,55 @@ import 'package:mi_draw/mi_draw.dart';
 
 void main() => runApp(const MyApp());
 
+class _RenameFrameDialog extends StatefulWidget {
+  const _RenameFrameDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_RenameFrameDialog> createState() => _RenameFrameDialogState();
+}
+
+class _RenameFrameDialogState extends State<_RenameFrameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Ganti nama frame'),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      decoration: const InputDecoration(
+        border: OutlineInputBorder(),
+        hintText: 'Nama frame',
+      ),
+      onSubmitted: (value) => Navigator.of(context).pop(value),
+    ),
+    actions: [
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Batal'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.of(context).pop(_controller.text),
+        child: const Text('Simpan'),
+      ),
+    ],
+  );
+}
+
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
 
@@ -492,6 +541,14 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
                           onPressed: () =>
                               _controller.setTool(MiDrawTool.diamond),
                         ),
+                        IconButton(
+                          tooltip: 'Frame (F)',
+                          icon: const Icon(Icons.crop_free, size: 20),
+                          isSelected:
+                              _controller.activeTool == MiDrawTool.frame,
+                          onPressed: () =>
+                              _controller.setTool(MiDrawTool.frame),
+                        ),
                         _ToolButton(
                           tooltip: 'Line',
                           icon: Icons.horizontal_rule,
@@ -613,7 +670,9 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
                 ),
               ),
             ),
-          if (_controller.hasSelection && !_controller.viewModeEnabled)
+          if ((_controller.hasSelection ||
+                  _controller.editingGroupId != null) &&
+              !_controller.viewModeEnabled)
             Positioned(
               right: 12,
               bottom: 72,
@@ -624,50 +683,257 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
-                      tooltip: 'Salin terpilih (Copy)',
-                      constraints: const BoxConstraints(
-                        minWidth: 44,
-                        minHeight: 44,
+                    if (_controller.selectedElements.length == 1 &&
+                        _controller.selectedElements.single
+                            is ExcalidrawFrameElement)
+                      IconButton(
+                        tooltip: 'Ganti nama frame',
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: const Icon(Icons.edit_outlined, size: 20),
+                        onPressed: () async {
+                          final frame =
+                              _controller.selectedElements.single
+                                  as ExcalidrawFrameElement;
+                          final name = await showDialog<String>(
+                            context: context,
+                            builder: (ctx) => _RenameFrameDialog(
+                              initialName: frame.name ?? '',
+                            ),
+                          );
+                          if (name != null && mounted) {
+                            _controller.renameFrame(frame.id, name);
+                          }
+                        },
                       ),
-                      icon: const Icon(Icons.content_copy, size: 19),
-                      onPressed: () {
-                        _canvasKey.currentState?.copySelectionToClipboard();
-                      },
-                    ),
-                    IconButton(
-                      tooltip: 'Potong terpilih (Cut)',
-                      constraints: const BoxConstraints(
-                        minWidth: 44,
-                        minHeight: 44,
+                    if (_controller.canAlignSelection)
+                      PopupMenuButton<String>(
+                        tooltip: 'Align & Distribute',
+                        icon: const Icon(Icons.align_horizontal_left, size: 20),
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        onSelected: (value) {
+                          switch (value) {
+                            case 'left':
+                              _controller.alignSelectedElements(
+                                ElementAlignment.left,
+                              );
+                            case 'centerH':
+                              _controller.alignSelectedElements(
+                                ElementAlignment.centerHorizontal,
+                              );
+                            case 'right':
+                              _controller.alignSelectedElements(
+                                ElementAlignment.right,
+                              );
+                            case 'top':
+                              _controller.alignSelectedElements(
+                                ElementAlignment.top,
+                              );
+                            case 'centerV':
+                              _controller.alignSelectedElements(
+                                ElementAlignment.centerVertical,
+                              );
+                            case 'bottom':
+                              _controller.alignSelectedElements(
+                                ElementAlignment.bottom,
+                              );
+                            case 'distH':
+                              _controller.distributeSelectedElements(
+                                ElementDistribution.horizontal,
+                              );
+                            case 'distV':
+                              _controller.distributeSelectedElements(
+                                ElementDistribution.vertical,
+                              );
+                          }
+                        },
+                        itemBuilder: (context) => [
+                          const PopupMenuItem(
+                            value: 'left',
+                            child: Text('Rata kiri (Left)'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'centerH',
+                            child: Text('Rata tengah H (Center H)'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'right',
+                            child: Text('Rata kanan (Right)'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'top',
+                            child: Text('Rata atas (Top)'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'centerV',
+                            child: Text('Rata tengah V (Center V)'),
+                          ),
+                          const PopupMenuItem(
+                            value: 'bottom',
+                            child: Text('Rata bawah (Bottom)'),
+                          ),
+                          if (_controller.canDistributeSelection) ...const [
+                            PopupMenuDivider(),
+                            PopupMenuItem(
+                              value: 'distH',
+                              child: Text('Distribusi horizontal'),
+                            ),
+                            PopupMenuItem(
+                              value: 'distV',
+                              child: Text('Distribusi vertikal'),
+                            ),
+                          ],
+                        ],
                       ),
-                      icon: const Icon(Icons.content_cut, size: 19),
-                      onPressed: () {
-                        _canvasKey.currentState?.cutSelectionToClipboard();
-                      },
-                    ),
-                    IconButton(
-                      tooltip: 'Duplikat terpilih',
-                      constraints: const BoxConstraints(
-                        minWidth: 44,
-                        minHeight: 44,
+                    if (_controller.canGroupSelection)
+                      IconButton(
+                        tooltip: 'Group terpilih (Ctrl+G)',
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: const Icon(Icons.workspaces_outlined, size: 20),
+                        onPressed: _controller.groupSelectedElements,
                       ),
-                      icon: const Icon(Icons.copy_all_outlined, size: 20),
-                      onPressed: _controller.duplicateSelectedElements,
-                    ),
-                    IconButton(
-                      tooltip: 'Hapus terpilih',
-                      constraints: const BoxConstraints(
-                        minWidth: 44,
-                        minHeight: 44,
+                    if (_controller.canUngroupSelection)
+                      IconButton(
+                        tooltip: 'Ungroup terpilih (Ctrl+Shift+G)',
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: const Icon(Icons.workspaces_filled, size: 20),
+                        onPressed: _controller.ungroupSelectedElements,
                       ),
-                      icon: Icon(
-                        Icons.delete_outline,
-                        size: 20,
-                        color: Theme.of(context).colorScheme.error,
+                    if (_controller.editingGroupId != null)
+                      IconButton(
+                        tooltip: 'Keluar grup',
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: const Icon(Icons.exit_to_app, size: 20),
+                        onPressed: _controller.exitGroup,
                       ),
-                      onPressed: _controller.deleteSelectedElements,
-                    ),
+                    if (_controller.hasSelection) ...[
+                      IconButton(
+                        tooltip: _controller.areSelectedElementsLocked
+                            ? 'Buka kunci (Unlock)'
+                            : 'Kunci elemen (Lock)',
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: Icon(
+                          _controller.areSelectedElementsLocked
+                              ? Icons.lock_open
+                              : Icons.lock_outline,
+                          size: 20,
+                        ),
+                        onPressed: _controller.toggleLockSelectedElements,
+                      ),
+                      if (_controller.selectedElements.length == 1 &&
+                          !_controller.selectedElements.single.locked)
+                        IconButton(
+                          tooltip: 'Atur tautan (Ctrl+K)',
+                          constraints: const BoxConstraints(
+                            minWidth: 44,
+                            minHeight: 44,
+                          ),
+                          icon: const Icon(Icons.link, size: 20),
+                          onPressed: () {
+                            final el = _controller.selectedElements.single;
+                            _canvasKey.currentState?.promptEditLink(el);
+                          },
+                        ),
+                      PopupMenuButton<String>(
+                        tooltip: 'Urutan layer (Z-order)',
+                        icon: const Icon(Icons.layers_outlined, size: 20),
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        onSelected: (value) {
+                          switch (value) {
+                            case 'front':
+                              _controller.bringSelectedToFront();
+                            case 'forward':
+                              _controller.bringSelectedForward();
+                            case 'backward':
+                              _controller.sendSelectedBackward();
+                            case 'back':
+                              _controller.sendSelectedToBack();
+                          }
+                        },
+                        itemBuilder: (context) => const [
+                          PopupMenuItem(
+                            value: 'front',
+                            child: Text('Bring to front (Ctrl+])'),
+                          ),
+                          PopupMenuItem(
+                            value: 'forward',
+                            child: Text('Bring forward (])'),
+                          ),
+                          PopupMenuItem(
+                            value: 'backward',
+                            child: Text('Send backward ([)'),
+                          ),
+                          PopupMenuItem(
+                            value: 'back',
+                            child: Text('Send to back (Ctrl+[)'),
+                          ),
+                        ],
+                      ),
+                      IconButton(
+                        tooltip: 'Salin terpilih (Copy)',
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: const Icon(Icons.content_copy, size: 19),
+                        onPressed: () {
+                          _canvasKey.currentState?.copySelectionToClipboard();
+                        },
+                      ),
+                      IconButton(
+                        tooltip: 'Potong terpilih (Cut)',
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: const Icon(Icons.content_cut, size: 19),
+                        onPressed: () {
+                          _canvasKey.currentState?.cutSelectionToClipboard();
+                        },
+                      ),
+                      IconButton(
+                        tooltip: 'Duplikat terpilih',
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: const Icon(Icons.copy_all_outlined, size: 20),
+                        onPressed: _controller.duplicateSelectedElements,
+                      ),
+                      IconButton(
+                        tooltip: 'Hapus terpilih',
+                        constraints: const BoxConstraints(
+                          minWidth: 44,
+                          minHeight: 44,
+                        ),
+                        icon: Icon(
+                          Icons.delete_outline,
+                          size: 20,
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                        onPressed: _controller.deleteSelectedElements,
+                      ),
+                    ],
                   ],
                 ),
               ),

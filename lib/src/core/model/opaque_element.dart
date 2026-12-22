@@ -204,6 +204,14 @@ class ExcalidrawOpaqueElement extends ExcalidrawElement {
       copyWith(x: x, y: y);
 
   @override
+  ExcalidrawOpaqueElement copyWithGroupIds(List<String> groupIds) =>
+      copyWith(groupIds: groupIds);
+
+  @override
+  ExcalidrawOpaqueElement copyWithIndex(String? index) =>
+      copyWith(index: index);
+
+  @override
   ExcalidrawOpaqueElement copyWithGeometry({
     double? x,
     double? y,

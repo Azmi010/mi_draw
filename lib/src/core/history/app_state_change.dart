@@ -30,6 +30,9 @@ class ObservedAppState {
     selectedElementIds: <String, bool>{
       for (final id in editorState.selectedElementIds) id: true,
     },
+    selectedGroupIds: <String, bool>{
+      for (final id in editorState.selectedGroupIds) id: true,
+    },
   );
 
   /// Document name (if any).

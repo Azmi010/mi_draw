@@ -1,10 +1,12 @@
 import 'dart:math' as math;
 
+import '../core/frame/frames.dart';
 import '../core/freehand/excalidraw_freehand.dart';
 import '../core/geometry/bounds.dart';
 import '../core/geometry/element_bounds.dart';
 import '../core/model/app_state.dart';
 import '../core/model/element_enums.dart';
+import '../core/model/element_flags.dart';
 import '../core/model/excalidraw_element.dart';
 import '../core/model/linear_elements.dart';
 import '../core/model/scene.dart';
@@ -54,9 +56,57 @@ String exportSceneToSvg(
   final defsBuffer = StringBuffer();
   final bodyBuffer = StringBuffer();
   final emittedSymbols = <String>{};
+  final emittedClipPaths = <String>{};
+  final framesById = getFramesById(visibleElements);
 
   for (final element in visibleElements) {
+    final parentFrame = element.frameId != null
+        ? framesById[element.frameId]
+        : null;
+    if (parentFrame != null) {
+      final clipId = 'frame-clip-${_escapeAttr(parentFrame.id)}';
+      if (emittedClipPaths.add(parentFrame.id)) {
+        defsBuffer.write(
+          '<clipPath id="$clipId">'
+          '<rect x="${_fmt(parentFrame.x + offsetX)}" '
+          'y="${_fmt(parentFrame.y + offsetY)}" '
+          'width="${_fmt(parentFrame.width)}" '
+          'height="${_fmt(parentFrame.height)}" '
+          'rx="${_fmt(frameBorderRadius)}" ry="${_fmt(frameBorderRadius)}"'
+          '/></clipPath>',
+        );
+      }
+      bodyBuffer.write('<g clip-path="url(#$clipId)">');
+    }
+
+    final safeLink = isSafeLinkUrl(element.link) ? element.link!.trim() : null;
+    if (safeLink != null) {
+      bodyBuffer.write(
+        '<a href="${_escapeAttr(safeLink)}" '
+        'target="_blank" rel="noopener noreferrer">',
+      );
+    }
+
     switch (element) {
+      case ExcalidrawFrameElement():
+        final stroke = _escapeAttr(element.strokeColor);
+        final label = _escapeAttr(getFrameDisplayName(element));
+        bodyBuffer
+          ..write(
+            '<rect x="${_fmt(element.x + offsetX)}" '
+            'y="${_fmt(element.y + offsetY)}" '
+            'width="${_fmt(element.width)}" '
+            'height="${_fmt(element.height)}" '
+            'rx="${_fmt(frameBorderRadius)}" ry="${_fmt(frameBorderRadius)}" '
+            'fill="none" stroke="$stroke" '
+            'stroke-width="${_fmt(element.strokeWidth)}"/>',
+          )
+          ..write(
+            '<text x="${_fmt(element.x + offsetX)}" '
+            'y="${_fmt(element.y + offsetY - frameLabelVerticalGap)}" '
+            'font-size="${_fmt(frameLabelFontSize)}" fill="#8c8c8c">'
+            '$label</text>',
+          );
       case ExcalidrawRectangleElement() ||
           ExcalidrawEllipseElement() ||
           ExcalidrawDiamondElement():
@@ -79,6 +129,14 @@ String exportSceneToSvg(
         );
       default:
         break;
+    }
+
+    if (safeLink != null) {
+      bodyBuffer.write('</a>');
+    }
+
+    if (parentFrame != null) {
+      bodyBuffer.write('</g>');
     }
   }
 
@@ -122,6 +180,7 @@ bool _isRenderableElement(ExcalidrawElement element) =>
     element is ExcalidrawLinearElement ||
     element is ExcalidrawFreedrawElement ||
     element is ExcalidrawTextElement ||
+    element is ExcalidrawFrameElement ||
     element is ExcalidrawImageElement;
 
 void _writeShapeElement(

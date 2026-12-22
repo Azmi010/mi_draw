@@ -295,6 +295,14 @@ class ExcalidrawFreedrawElement extends ExcalidrawElement {
       copyWith(x: x, y: y);
 
   @override
+  ExcalidrawFreedrawElement copyWithGroupIds(List<String> groupIds) =>
+      copyWith(groupIds: groupIds);
+
+  @override
+  ExcalidrawFreedrawElement copyWithIndex(String? index) =>
+      copyWith(index: index);
+
+  @override
   ExcalidrawFreedrawElement copyWithGeometry({
     double? x,
     double? y,
@@ -596,6 +604,13 @@ class ExcalidrawTextElement extends ExcalidrawElement {
       copyWith(x: x, y: y);
 
   @override
+  ExcalidrawTextElement copyWithGroupIds(List<String> groupIds) =>
+      copyWith(groupIds: groupIds);
+
+  @override
+  ExcalidrawTextElement copyWithIndex(String? index) => copyWith(index: index);
+
+  @override
   ExcalidrawTextElement copyWithGeometry({
     double? x,
     double? y,
@@ -878,6 +893,13 @@ class ExcalidrawImageElement extends ExcalidrawElement {
       copyWith(x: x, y: y);
 
   @override
+  ExcalidrawImageElement copyWithGroupIds(List<String> groupIds) =>
+      copyWith(groupIds: groupIds);
+
+  @override
+  ExcalidrawImageElement copyWithIndex(String? index) => copyWith(index: index);
+
+  @override
   ExcalidrawImageElement copyWithGeometry({
     double? x,
     double? y,
@@ -1090,6 +1112,13 @@ class ExcalidrawFrameElement extends ExcalidrawElement {
   @override
   ExcalidrawFrameElement copyWithPosition({double? x, double? y}) =>
       copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawFrameElement copyWithGroupIds(List<String> groupIds) =>
+      copyWith(groupIds: groupIds);
+
+  @override
+  ExcalidrawFrameElement copyWithIndex(String? index) => copyWith(index: index);
 
   @override
   ExcalidrawFrameElement copyWithGeometry({

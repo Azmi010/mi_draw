@@ -5,11 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/binding/binding.dart';
+import '../core/frame/frames.dart';
 import '../core/geometry/bounds.dart';
 import '../core/geometry/element_bounds.dart';
 import '../core/geometry/element_resize.dart';
 import '../core/geometry/element_rotate.dart';
 import '../core/geometry/viewport.dart';
+import '../core/group/groups.dart';
 import '../core/history/history.dart';
 import '../core/hit_test/hit_test.dart';
 import '../core/model/editor_state.dart';
@@ -23,6 +25,7 @@ import '../core/model/shape_drawing.dart';
 import '../core/model/special_elements.dart';
 import '../core/serialization/clipboard_codec.dart';
 import '../render/excalidraw_font.dart';
+import '../render/frame_painter.dart';
 import '../render/free_draw_painter.dart';
 import '../render/linear_painter.dart';
 import '../render/mi_draw_controller.dart';
@@ -57,8 +60,12 @@ class MiDrawCanvas extends StatefulWidget {
     this.onConflictDetected,
     this.onMultiPointChanged,
     this.onPickImage,
+    this.onLinkOpen,
     super.key,
   });
+
+  /// Optional callback invoked when the user activates an element's `link`.
+  final ValueChanged<String>? onLinkOpen;
 
   /// Controller managing scene data, active tool, selection, and viewport.
   final MiDrawController controller;
@@ -112,6 +119,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   static const double _dragThresholdPx = 4;
 
   late ShapeDrawingSession _shapeSession;
+  late FrameDrawingSession _frameSession;
   late LinearDrawingSession _linearSession;
   late FreedrawDrawingSession _freedrawSession;
   final ShapeCache _previewCache = ShapeCache(maxEntries: 4);
@@ -158,6 +166,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   /// element to the scene.
   void cancelDrawing() {
     _shapeSession.cancel();
+    _frameSession.cancel();
     _linearSession.cancel();
     _freedrawSession.cancel();
     setState(() {
@@ -170,6 +179,10 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   void initState() {
     super.initState();
     _shapeSession = ShapeDrawingSession(
+      random: widget.random,
+      clock: widget.clock,
+    );
+    _frameSession = FrameDrawingSession(
       random: widget.random,
       clock: widget.clock,
     );
@@ -210,6 +223,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     if (widget.controller != oldWidget.controller) {
       _detachController(oldWidget.controller);
       _shapeSession.cancel();
+      _frameSession.cancel();
       _linearSession.cancel();
       _freedrawSession.cancel();
       _previewElement = null;
@@ -222,6 +236,10 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     }
     if (widget.random != oldWidget.random || widget.clock != oldWidget.clock) {
       _shapeSession = ShapeDrawingSession(
+        random: widget.random,
+        clock: widget.clock,
+      );
+      _frameSession = FrameDrawingSession(
         random: widget.random,
         clock: widget.clock,
       );
@@ -275,9 +293,11 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     }
     if (widget.controller.viewModeEnabled) {
       if (_shapeSession.isActive ||
+          _frameSession.isActive ||
           _linearSession.isActive ||
           _freedrawSession.isActive) {
         _shapeSession.cancel();
+        _frameSession.cancel();
         _linearSession.cancel();
         _freedrawSession.cancel();
         _previewElement = null;
@@ -325,6 +345,15 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         tool: tool,
         startPoint: scenePt,
         style: widget.controller.currentStyle,
+        index: nextElementIndex(widget.controller.scene.elements),
+      );
+      setState(() {
+        _previewElement = draft;
+      });
+    } else if (tool == MiDrawTool.frame) {
+      final draft = _frameSession.start(
+        scenePt,
+        name: nextFrameName(widget.controller.scene.elements),
         index: nextElementIndex(widget.controller.scene.elements),
       );
       setState(() {
@@ -424,8 +453,25 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     final hit = widget.controller.hitTestAtPoint(scenePt);
     if (shift) {
       if (hit != null) {
-        widget.controller.toggleElementSelection(hit.id);
-        if (widget.controller.isSelected(hit.id)) {
+        final effectiveEditingGroupId =
+            widget.controller.editingGroupId != null &&
+                isElementInGroup(hit, widget.controller.editingGroupId!)
+            ? widget.controller.editingGroupId
+            : null;
+        final targetIds = expandSelectionWithGroups(
+          widget.controller.scene.activeElements,
+          <String>[hit.id],
+          editingGroupId: effectiveEditingGroupId,
+        );
+        final allSelected = targetIds.every(widget.controller.isSelected);
+        final nextIds = Set<String>.from(widget.controller.selectedElementIds);
+        if (allSelected) {
+          nextIds.removeAll(targetIds);
+        } else {
+          nextIds.addAll(targetIds);
+        }
+        widget.controller.selectElements(nextIds);
+        if (!allSelected) {
           _captureMoveInitialElements();
         }
       } else {
@@ -440,12 +486,24 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       return;
     }
 
-    if (widget.controller.isSelected(hit.id)) {
-      if (widget.controller.selectedElementIds.length > 1) {
+    final outsideEditingGroup =
+        widget.controller.editingGroupId != null &&
+        !isElementInGroup(hit, widget.controller.editingGroupId!);
+    final effectiveEditingGroupId = outsideEditingGroup
+        ? null
+        : widget.controller.editingGroupId;
+    final targetIds = expandSelectionWithGroups(
+      widget.controller.scene.activeElements,
+      <String>[hit.id],
+      editingGroupId: effectiveEditingGroupId,
+    );
+
+    if (!outsideEditingGroup && widget.controller.isSelected(hit.id)) {
+      if (widget.controller.selectedElementIds.length > targetIds.length) {
         _pendingNarrowSelectionId = hit.id;
       }
     } else {
-      widget.controller.selectElement(hit.id);
+      widget.controller.selectAtPoint(scenePt);
     }
     _captureMoveInitialElements();
   }
@@ -455,6 +513,19 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       for (final element in widget.controller.selectedElements)
         if (!element.locked) element.id: element,
     };
+    final frameIds = <String>{
+      for (final element in movable.values)
+        if (element is ExcalidrawFrameElement) element.id,
+    };
+    if (frameIds.isNotEmpty) {
+      for (final element in widget.controller.scene.activeElements) {
+        if (element.frameId != null &&
+            frameIds.contains(element.frameId) &&
+            !element.locked) {
+          movable[element.id] = element;
+        }
+      }
+    }
     if (movable.isNotEmpty) {
       _moveInitialElements = movable;
     }
@@ -495,6 +566,13 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         keepAspectRatio: keyboard.isShiftPressed,
         fromCenter: keyboard.isAltPressed,
       );
+      if (updated != null) {
+        setState(() {
+          _previewElement = updated;
+        });
+      }
+    } else if (_frameSession.isActive && tool == MiDrawTool.frame) {
+      final updated = _frameSession.update(scenePt);
       if (updated != null) {
         setState(() {
           _previewElement = updated;
@@ -605,10 +683,12 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
           widget.controller.scene.activeElements,
           bounds,
         );
-        final nextIds = <String>{
-          ..._marqueeBaseSelection,
-          for (final element in matches) element.id,
-        };
+        final expanded = expandSelectionWithGroups(
+          widget.controller.scene.activeElements,
+          matches.map((element) => element.id),
+          editingGroupId: widget.controller.editingGroupId,
+        );
+        final nextIds = <String>{..._marqueeBaseSelection, ...expanded};
         widget.controller.selectElements(
           nextIds,
           captureUpdate: CaptureUpdateAction.eventually,
@@ -657,6 +737,18 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       });
       if (finalized != null) {
         widget.controller.addElement(finalized, select: true);
+        if (!widget.controller.isToolLocked) {
+          widget.controller.setTool(MiDrawTool.selection);
+        }
+      }
+    } else if (_frameSession.isActive && tool == MiDrawTool.frame) {
+      _frameSession.update(scenePt);
+      final finalized = _frameSession.finish();
+      setState(() {
+        _previewElement = null;
+      });
+      if (finalized != null) {
+        widget.controller.addFrameWithContainedChildren(finalized);
         if (!widget.controller.isToolLocked) {
           widget.controller.setTool(MiDrawTool.selection);
         }
@@ -739,7 +831,12 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
           ]);
         }
       } else if (!_selectionDidDrag && _pendingNarrowSelectionId != null) {
-        widget.controller.selectElement(_pendingNarrowSelectionId!);
+        final narrowIds = expandSelectionWithGroups(
+          widget.controller.scene.activeElements,
+          <String>[_pendingNarrowSelectionId!],
+          editingGroupId: widget.controller.editingGroupId,
+        );
+        widget.controller.selectElements(narrowIds);
       } else if (_didMoveElements && _moveInitialElements != null) {
         final movedIds = <String>[
           for (final entry in _moveInitialElements!.entries)
@@ -767,6 +864,11 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   void _handleActionCancel(MiDrawTool tool) {
     if (_shapeSession.isActive) {
       _shapeSession.cancel();
+      setState(() {
+        _previewElement = null;
+      });
+    } else if (_frameSession.isActive) {
+      _frameSession.cancel();
       setState(() {
         _previewElement = null;
       });
@@ -931,6 +1033,20 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     }
     final scenePt = Point2D(sample.scenePosition.dx, sample.scenePosition.dy);
     final hit = widget.controller.hitTestAtPoint(scenePt);
+    if (hit != null) {
+      final targetGroupId = getSelectedGroupIdOfElement(
+        hit,
+        editingGroupId: widget.controller.editingGroupId,
+      );
+      if (targetGroupId != null) {
+        widget.controller.enterGroup(targetGroupId, focusElementId: hit.id);
+        return;
+      }
+    }
+    if (hit is ExcalidrawFrameElement && !hit.locked) {
+      _promptRenameFrame(hit);
+      return;
+    }
     if (hit is ExcalidrawTextElement && !hit.locked) {
       _isCreatingNewText = false;
       widget.controller.selectElement(hit.id);
@@ -946,8 +1062,38 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     }
   }
 
+  Future<void> _promptRenameFrame(ExcalidrawFrameElement frame) async {
+    final nextName = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) =>
+          _RenameFrameDialog(initialName: frame.name ?? ''),
+    );
+    if (nextName != null && mounted) {
+      widget.controller.renameFrame(frame.id, nextName);
+    }
+  }
+
+  /// Opens a dialog to edit or remove the `link` URL on [element].
+  Future<void> promptEditLink(ExcalidrawElement element) =>
+      _promptEditLink(element);
+
+  Future<void> _promptEditLink(ExcalidrawElement element) async {
+    final result = await showDialog<String?>(
+      context: context,
+      builder: (dialogContext) =>
+          _EditLinkDialog(initialLink: element.link ?? ''),
+    );
+    if (result != null && mounted) {
+      widget.controller.setElementLink(element.id, result);
+    }
+  }
+
   void _startOrCreateTextEditing(Point2D scenePt) {
     final hit = widget.controller.hitTestAtPoint(scenePt);
+    if (hit is ExcalidrawFrameElement && !hit.locked) {
+      _promptRenameFrame(hit);
+      return;
+    }
     if (hit is ExcalidrawTextElement && !hit.locked) {
       _isCreatingNewText = false;
       widget.controller.selectElement(hit.id);
@@ -1269,6 +1415,29 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         return KeyEventResult.handled;
       }
       if (widget.controller.hasSelection) {
+        if (key == LogicalKeyboardKey.keyL && isShift) {
+          return widget.controller.toggleLockSelectedElements().isNotEmpty
+              ? KeyEventResult.handled
+              : KeyEventResult.ignored;
+        }
+        if (key == LogicalKeyboardKey.keyK && !isShift) {
+          final selected = widget.controller.selectedElements;
+          if (selected.length == 1 && !selected.single.locked) {
+            _promptEditLink(selected.single);
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        }
+        if (key == LogicalKeyboardKey.keyG) {
+          if (isShift) {
+            return widget.controller.ungroupSelectedElements().isNotEmpty
+                ? KeyEventResult.handled
+                : KeyEventResult.ignored;
+          }
+          return widget.controller.groupSelectedElements() != null
+              ? KeyEventResult.handled
+              : KeyEventResult.ignored;
+        }
         if (key == LogicalKeyboardKey.keyD) {
           widget.controller.duplicateSelectedElements();
           return KeyEventResult.handled;
@@ -1281,6 +1450,16 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
           cutSelectionToClipboard();
           return KeyEventResult.handled;
         }
+        if (key == LogicalKeyboardKey.bracketRight) {
+          return widget.controller.bringSelectedToFront().isNotEmpty
+              ? KeyEventResult.handled
+              : KeyEventResult.ignored;
+        }
+        if (key == LogicalKeyboardKey.bracketLeft) {
+          return widget.controller.sendSelectedToBack().isNotEmpty
+              ? KeyEventResult.handled
+              : KeyEventResult.ignored;
+        }
       }
       return KeyEventResult.ignored;
     }
@@ -1288,6 +1467,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     // Escape: cancel preview, clear selection, or switch back to selection tool.
     if (key == LogicalKeyboardKey.escape) {
       if (_shapeSession.isActive ||
+          _frameSession.isActive ||
           _linearSession.isActive ||
           _freedrawSession.isActive) {
         cancelDrawing();
@@ -1359,6 +1539,16 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         widget.controller.moveSelectedElements(dx: 0, dy: step);
         return KeyEventResult.handled;
       }
+      if (!isShift && key == LogicalKeyboardKey.bracketRight) {
+        return widget.controller.bringSelectedForward().isNotEmpty
+            ? KeyEventResult.handled
+            : KeyEventResult.ignored;
+      }
+      if (!isShift && key == LogicalKeyboardKey.bracketLeft) {
+        return widget.controller.sendSelectedBackward().isNotEmpty
+            ? KeyEventResult.handled
+            : KeyEventResult.ignored;
+      }
     }
 
     return KeyEventResult.ignored;
@@ -1376,6 +1566,9 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     }
     if (key == LogicalKeyboardKey.keyD || key == LogicalKeyboardKey.digit3) {
       return MiDrawTool.diamond;
+    }
+    if (key == LogicalKeyboardKey.keyF) {
+      return MiDrawTool.frame;
     }
     if (key == LogicalKeyboardKey.keyO || key == LogicalKeyboardKey.digit4) {
       return MiDrawTool.ellipse;
@@ -1598,6 +1791,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                       ),
                       if (activeTextElement == null &&
                           (widget.controller.hasSelection ||
+                              widget.controller.editingGroupId != null ||
                               _marqueeBounds != null ||
                               _suggestedBindings.isNotEmpty))
                         CustomPaint(
@@ -1609,6 +1803,9 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                             marqueeBounds: _marqueeBounds,
                             activeHandle: _activeHandle,
                             suggestedBindings: _suggestedBindings,
+                            selectedGroupIds:
+                                widget.controller.selectedGroupIds,
+                            editingGroupBounds: _computeEditingGroupBounds(),
                           ),
                         ),
                       if (_previewElement != null)
@@ -1653,6 +1850,21 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       );
     },
   );
+
+  Bounds? _computeEditingGroupBounds() {
+    final gid = widget.controller.editingGroupId;
+    if (gid == null) {
+      return null;
+    }
+    final members = getElementsInGroup(
+      widget.controller.scene.activeElements,
+      gid,
+    );
+    if (members.isEmpty) {
+      return null;
+    }
+    return getCommonBounds(members);
+  }
 
   List<Widget> _buildConfigOverlays(
     BuildContext context,
@@ -1702,6 +1914,110 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   }
 }
 
+class _RenameFrameDialog extends StatefulWidget {
+  const _RenameFrameDialog({required this.initialName});
+
+  final String initialName;
+
+  @override
+  State<_RenameFrameDialog> createState() => _RenameFrameDialogState();
+}
+
+class _RenameFrameDialogState extends State<_RenameFrameDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialName);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Rename frame'),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      decoration: const InputDecoration(
+        border: OutlineInputBorder(),
+        hintText: 'Frame name',
+      ),
+      onSubmitted: (value) => Navigator.of(context).pop(value),
+    ),
+    actions: <Widget>[
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.of(context).pop(_controller.text),
+        child: const Text('Save'),
+      ),
+    ],
+  );
+}
+
+class _EditLinkDialog extends StatefulWidget {
+  const _EditLinkDialog({required this.initialLink});
+
+  final String initialLink;
+
+  @override
+  State<_EditLinkDialog> createState() => _EditLinkDialogState();
+}
+
+class _EditLinkDialogState extends State<_EditLinkDialog> {
+  late final TextEditingController _controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller = TextEditingController(text: widget.initialLink);
+  }
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    title: const Text('Element link'),
+    content: TextField(
+      controller: _controller,
+      autofocus: true,
+      keyboardType: TextInputType.url,
+      decoration: const InputDecoration(
+        border: OutlineInputBorder(),
+        hintText: 'https://example.com',
+      ),
+      onSubmitted: (value) => Navigator.of(context).pop(value),
+    ),
+    actions: <Widget>[
+      if (widget.initialLink.isNotEmpty)
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(''),
+          child: const Text('Remove'),
+        ),
+      TextButton(
+        onPressed: () => Navigator.of(context).pop(),
+        child: const Text('Cancel'),
+      ),
+      FilledButton(
+        onPressed: () => Navigator.of(context).pop(_controller.text),
+        child: const Text('Save'),
+      ),
+    ],
+  );
+}
+
 class _InteractivePreviewPainter extends CustomPainter {
   _InteractivePreviewPainter({
     required this.previewElement,
@@ -1744,6 +2060,8 @@ class _InteractivePreviewPainter extends CustomPainter {
             ..drawCircle(center, radius, strokePaint);
         }
       }
+    } else if (element is ExcalidrawFrameElement) {
+      FramePainter.paintElement(canvas, element, zoom: viewport.zoom);
     } else if (element is ExcalidrawFreedrawElement) {
       FreeDrawPainter(<ExcalidrawFreedrawElement>[
         element,
@@ -1770,6 +2088,8 @@ class _SelectionOverlayPainter extends CustomPainter {
     this.marqueeBounds,
     this.activeHandle,
     this.suggestedBindings = const <ExcalidrawElement>[],
+    this.selectedGroupIds = const <String>{},
+    this.editingGroupBounds,
   });
 
   final List<ExcalidrawElement> selectedElements;
@@ -1777,6 +2097,8 @@ class _SelectionOverlayPainter extends CustomPainter {
   final Bounds? marqueeBounds;
   final TransformHandleType? activeHandle;
   final List<ExcalidrawElement> suggestedBindings;
+  final Set<String> selectedGroupIds;
+  final Bounds? editingGroupBounds;
 
   static const Color _selectionColor = Color(0xff6965db);
   static const Color _handleFillColor = Color(0xffffffff);
@@ -1786,6 +2108,7 @@ class _SelectionOverlayPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (selectedElements.isEmpty &&
+        editingGroupBounds == null &&
         marqueeBounds == null &&
         suggestedBindings.isEmpty) {
       return;
@@ -1794,6 +2117,27 @@ class _SelectionOverlayPainter extends CustomPainter {
       ..save()
       ..scale(viewport.zoom)
       ..translate(viewport.scrollX, viewport.scrollY);
+
+    if (editingGroupBounds != null) {
+      final editPad = 8.0 / viewport.zoom;
+      final editRect = Rect.fromLTRB(
+        editingGroupBounds!.minX - editPad,
+        editingGroupBounds!.minY - editPad,
+        editingGroupBounds!.maxX + editPad,
+        editingGroupBounds!.maxY + editPad,
+      );
+      final editPaint = Paint()
+        ..color = _selectionColor.withValues(alpha: 0.65)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0 / viewport.zoom;
+      _drawDashedRect(
+        canvas,
+        editRect,
+        editPaint,
+        dash: 6.0 / viewport.zoom,
+        gap: 4.0 / viewport.zoom,
+      );
+    }
 
     if (suggestedBindings.isNotEmpty) {
       final highlightPaint = Paint()
@@ -1836,6 +2180,8 @@ class _SelectionOverlayPainter extends CustomPainter {
       }
     }
 
+    final allLocked =
+        selectedElements.isNotEmpty && selectedElements.every((e) => e.locked);
     final layout = computeTransformHandles(
       selectedElements,
       zoom: viewport.zoom,
@@ -1847,25 +2193,38 @@ class _SelectionOverlayPainter extends CustomPainter {
         layout.box.maxX,
         layout.box.maxY,
       );
-      if (layout.angle == 0) {
-        canvas.drawRect(boxRect, strokePaint);
-      } else {
+      canvas.save();
+      if (layout.angle != 0) {
         canvas
-          ..save()
           ..translate(layout.center.x, layout.center.y)
           ..rotate(layout.angle)
-          ..translate(-layout.center.x, -layout.center.y)
-          ..drawRect(boxRect, strokePaint)
-          ..restore();
+          ..translate(-layout.center.x, -layout.center.y);
       }
+      if (allLocked) {
+        _drawDashedRect(
+          canvas,
+          boxRect,
+          strokePaint,
+          dash: 5.0 / viewport.zoom,
+          gap: 3.0 / viewport.zoom,
+        );
+      } else {
+        canvas.drawRect(boxRect, strokePaint);
+      }
+      canvas.restore();
 
       final rotPos = layout.handles[TransformHandleType.rotation];
-      if (rotPos != null) {
+      if (!allLocked && rotPos != null) {
         canvas.drawLine(
           Offset(layout.topCenter.x, layout.topCenter.y),
           Offset(rotPos.x, rotPos.y),
           strokePaint,
         );
+      }
+
+      if (allLocked) {
+        canvas.restore();
+        return;
       }
 
       final handleSize = defaultHandleSize / viewport.zoom;
@@ -1985,11 +2344,32 @@ class _SelectionOverlayPainter extends CustomPainter {
     canvas.restore();
   }
 
+  void _drawDashedRect(
+    Canvas canvas,
+    Rect rect,
+    Paint paint, {
+    required double dash,
+    required double gap,
+  }) {
+    final path = Path()..addRect(rect);
+    for (final metric in path.computeMetrics()) {
+      var distance = 0.0;
+      while (distance < metric.length) {
+        final end = math.min(distance + dash, metric.length);
+        canvas.drawPath(metric.extractPath(distance, end), paint);
+        distance = end + gap;
+      }
+    }
+  }
+
   @override
   bool shouldRepaint(_SelectionOverlayPainter oldDelegate) {
     if (viewport != oldDelegate.viewport ||
         marqueeBounds != oldDelegate.marqueeBounds ||
         activeHandle != oldDelegate.activeHandle ||
+        editingGroupBounds != oldDelegate.editingGroupBounds ||
+        selectedGroupIds.length != oldDelegate.selectedGroupIds.length ||
+        !selectedGroupIds.containsAll(oldDelegate.selectedGroupIds) ||
         selectedElements.length != oldDelegate.selectedElements.length ||
         suggestedBindings.length != oldDelegate.suggestedBindings.length) {
       return true;

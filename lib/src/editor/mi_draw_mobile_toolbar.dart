@@ -11,6 +11,7 @@ const List<MiDrawTool> defaultMobileToolbarTools = <MiDrawTool>[
   MiDrawTool.rectangle,
   MiDrawTool.ellipse,
   MiDrawTool.diamond,
+  MiDrawTool.frame,
   MiDrawTool.line,
   MiDrawTool.arrow,
   MiDrawTool.freedraw,
@@ -154,6 +155,63 @@ class _MiDrawMobileToolbarState extends State<MiDrawMobileToolbar> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: <Widget>[
+                      if (controller.canGroupSelection)
+                        _ToolbarButton(
+                          tooltip: 'Group',
+                          semanticLabel: 'Group selected',
+                          icon: Icons.workspaces_outlined,
+                          onPressed: controller.groupSelectedElements,
+                        ),
+                      if (controller.canUngroupSelection)
+                        _ToolbarButton(
+                          tooltip: 'Ungroup',
+                          semanticLabel: 'Ungroup selected',
+                          icon: Icons.workspaces_filled,
+                          onPressed: controller.ungroupSelectedElements,
+                        ),
+                      if (controller.editingGroupId != null)
+                        _ToolbarButton(
+                          tooltip: 'Exit group',
+                          semanticLabel: 'Exit group',
+                          icon: Icons.exit_to_app,
+                          onPressed: controller.exitGroup,
+                        ),
+                      _ToolbarButton(
+                        tooltip: 'Send to back',
+                        semanticLabel: 'Send to back',
+                        icon: Icons.flip_to_back,
+                        onPressed: controller.sendSelectedToBack,
+                      ),
+                      _ToolbarButton(
+                        tooltip: 'Send backward',
+                        semanticLabel: 'Send backward',
+                        icon: Icons.arrow_downward,
+                        onPressed: controller.sendSelectedBackward,
+                      ),
+                      _ToolbarButton(
+                        tooltip: 'Bring forward',
+                        semanticLabel: 'Bring forward',
+                        icon: Icons.arrow_upward,
+                        onPressed: controller.bringSelectedForward,
+                      ),
+                      _ToolbarButton(
+                        tooltip: 'Bring to front',
+                        semanticLabel: 'Bring to front',
+                        icon: Icons.flip_to_front,
+                        onPressed: controller.bringSelectedToFront,
+                      ),
+                      _ToolbarButton(
+                        tooltip: controller.areSelectedElementsLocked
+                            ? 'Unlock'
+                            : 'Lock',
+                        semanticLabel: controller.areSelectedElementsLocked
+                            ? 'Unlock selected'
+                            : 'Lock selected',
+                        icon: controller.areSelectedElementsLocked
+                            ? Icons.lock_open
+                            : Icons.lock_outline,
+                        onPressed: controller.toggleLockSelectedElements,
+                      ),
                       _ToolbarButton(
                         tooltip: 'Duplicate',
                         semanticLabel: 'Duplicate selected',
@@ -264,6 +322,7 @@ class _MiDrawMobileToolbarState extends State<MiDrawMobileToolbar> {
     MiDrawTool.rectangle => 'Rectangle',
     MiDrawTool.ellipse => 'Ellipse',
     MiDrawTool.diamond => 'Diamond',
+    MiDrawTool.frame => 'Frame',
     MiDrawTool.line => 'Line',
     MiDrawTool.arrow => 'Arrow',
     MiDrawTool.freedraw => 'Freedraw',
@@ -278,6 +337,7 @@ class _MiDrawMobileToolbarState extends State<MiDrawMobileToolbar> {
     MiDrawTool.rectangle => Icons.crop_square,
     MiDrawTool.ellipse => Icons.circle_outlined,
     MiDrawTool.diamond => Icons.diamond_outlined,
+    MiDrawTool.frame => Icons.crop_free,
     MiDrawTool.line => Icons.horizontal_rule,
     MiDrawTool.arrow => Icons.arrow_right_alt,
     MiDrawTool.freedraw => Icons.draw_outlined,

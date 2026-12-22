@@ -341,7 +341,72 @@ bool hitTestElement(
       includeDeleted: includeDeleted,
     );
   }
+  if (element is ExcalidrawFrameElement) {
+    return hitTestFrameElement(
+      element,
+      point,
+      threshold: threshold,
+      zoom: zoom,
+      includeDeleted: includeDeleted,
+    );
+  }
   return false;
+}
+
+/// Hit-tests an [ExcalidrawFrameElement] by its border or top-left name label
+/// area, leaving the empty interior pass-through so child elements remain
+/// selectable.
+bool hitTestFrameElement(
+  ExcalidrawFrameElement element,
+  Point2D point, {
+  double threshold = defaultHitTestThreshold,
+  double? zoom,
+  bool includeDeleted = false,
+}) {
+  if (!includeDeleted && element.isDeleted) {
+    return false;
+  }
+  final coords = getElementAbsoluteCoords(element);
+  final local = element.angle == 0
+      ? point
+      : pointRotateRadians(point, coords.center, -element.angle);
+  final effectiveZoom = (zoom != null && zoom > 0) ? zoom : 1.0;
+  final tol = math.max(threshold / effectiveZoom, 4);
+
+  // Label strip immediately above top-left corner of the frame.
+  final labelText = (element.name?.trim().isNotEmpty ?? false)
+      ? element.name!.trim()
+      : 'Frame';
+  final labelWidth = math.max(40, labelText.length * 8.0);
+  final labelHeight = 20.0 / effectiveZoom;
+  final frameWidth = (coords.x2 - coords.x1).abs();
+  final inLabel =
+      local.x >= coords.x1 &&
+      local.x <= coords.x1 + math.min(labelWidth, math.max(frameWidth, 60)) &&
+      local.y >= coords.y1 - labelHeight - 6.0 / effectiveZoom &&
+      local.y <= coords.y1;
+  if (inLabel) {
+    return true;
+  }
+
+  // Border hit-test (hollow rectangle).
+  final nearLeft =
+      (local.x - coords.x1).abs() <= tol &&
+      local.y >= coords.y1 - tol &&
+      local.y <= coords.y2 + tol;
+  final nearRight =
+      (local.x - coords.x2).abs() <= tol &&
+      local.y >= coords.y1 - tol &&
+      local.y <= coords.y2 + tol;
+  final nearTop =
+      (local.y - coords.y1).abs() <= tol &&
+      local.x >= coords.x1 - tol &&
+      local.x <= coords.x2 + tol;
+  final nearBottom =
+      (local.y - coords.y2).abs() <= tol &&
+      local.x >= coords.x1 - tol &&
+      local.x <= coords.x2 + tol;
+  return nearLeft || nearRight || nearTop || nearBottom;
 }
 
 /// Returns the topmost element in [elements] (iterating in reverse z-order)

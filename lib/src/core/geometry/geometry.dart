@@ -1,3 +1,4 @@
+export 'align_distribute.dart';
 export 'bindable_element_geometry.dart';
 export 'bounds.dart';
 export 'cubic_bezier.dart';

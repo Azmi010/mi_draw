@@ -5,27 +5,33 @@ import 'dart:typed_data';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/binding/binding.dart';
+import '../core/frame/frames.dart';
+import '../core/geometry/align_distribute.dart';
 import '../core/geometry/bounds.dart';
 import '../core/geometry/element_bounds.dart';
 import '../core/geometry/element_resize.dart';
 import '../core/geometry/element_rotate.dart';
 import '../core/geometry/viewport.dart';
+import '../core/group/groups.dart';
 import '../core/history/history.dart';
 import '../core/hit_test/hit_test.dart';
 import '../core/model/app_state.dart';
 import '../core/model/binary_files.dart';
 import '../core/model/editor_state.dart';
 import '../core/model/element_enums.dart';
+import '../core/model/element_flags.dart';
 import '../core/model/element_mutation.dart';
 import '../core/model/element_value_objects.dart';
 import '../core/model/excalidraw_element.dart';
 import '../core/model/linear_elements.dart';
+import '../core/model/opaque_element.dart';
 import '../core/model/point_2d.dart';
 import '../core/model/scene.dart';
 import '../core/model/shape_drawing.dart';
 import '../core/model/special_elements.dart';
 import '../core/serialization/clipboard_codec.dart';
 import '../core/serialization/scene_restore.dart';
+import '../core/z_order/z_order.dart';
 import 'excalidraw_font.dart';
 import 'image_painter.dart';
 import 'mi_draw_viewer.dart';
@@ -153,6 +159,43 @@ class MiDrawController extends ChangeNotifier {
   /// IDs of currently selected elements.
   Set<String> get selectedElementIds => _editorState.selectedElementIds;
 
+  /// IDs of groups currently selected in full at the active nesting level.
+  Set<String> get selectedGroupIds => _editorState.selectedGroupIds;
+
+  /// ID of the group currently entered for nested selection/editing, or `null`.
+  String? get editingGroupId => _editorState.editingGroupId;
+
+  /// Whether the current selection can be grouped into a new group.
+  bool get canGroupSelection =>
+      !viewModeEnabled &&
+      canGroupElements(selectedElements, editingGroupId: editingGroupId);
+
+  /// Whether the current selection contains at least one group that can be
+  /// ungrouped at the active nesting level.
+  bool get canUngroupSelection =>
+      !viewModeEnabled &&
+      canUngroupElements(selectedElements, editingGroupId: editingGroupId);
+
+  /// Whether at least one selected element is locked.
+  bool get hasLockedSelectedElements =>
+      selectedElements.any((element) => element.locked);
+
+  /// Whether the selection is non-empty and all selected elements are locked.
+  bool get areSelectedElementsLocked {
+    final selected = selectedElements;
+    return selected.isNotEmpty && selected.every((element) => element.locked);
+  }
+
+  /// Whether at least 2 unlocked selected elements can be aligned.
+  bool get canAlignSelection =>
+      !viewModeEnabled &&
+      selectedElements.where((element) => !element.locked).length >= 2;
+
+  /// Whether at least 3 unlocked selected elements can be distributed.
+  bool get canDistributeSelection =>
+      !viewModeEnabled &&
+      selectedElements.where((element) => !element.locked).length >= 3;
+
   /// Active (non-deleted) elements currently selected in [scene].
   List<ExcalidrawElement> get selectedElements {
     final ids = _editorState.selectedElementIds;
@@ -269,8 +312,20 @@ class MiDrawController extends ChangeNotifier {
       for (final entry in result.appState.selectedElementIds.entries)
         if (entry.value) entry.key,
     };
+    final nextEditingGroupId =
+        _editorState.editingGroupId != null &&
+            groupExistsInElements(result.elements, _editorState.editingGroupId!)
+        ? _editorState.editingGroupId
+        : null;
+    final nextSelectedGroups = computeSelectedGroupIds(
+      result.elements,
+      nextSelected,
+      editingGroupId: nextEditingGroupId,
+    );
     _editorState = _editorState.copyWith(
       selectedElementIds: nextSelected,
+      selectedGroupIds: nextSelectedGroups,
+      editingGroupId: nextEditingGroupId,
       editingElementId: null,
     );
     _store.updateSnapshot(_scene.elements, result.appState);
@@ -287,6 +342,8 @@ class MiDrawController extends ChangeNotifier {
     _scene = scene;
     _editorState = _editorState.copyWith(
       selectedElementIds: const <String>{},
+      selectedGroupIds: const <String>{},
+      editingGroupId: null,
       editingElementId: null,
     );
     _history.clear();
@@ -463,6 +520,10 @@ class MiDrawController extends ChangeNotifier {
         selectedElementIds: enabled
             ? const <String>{}
             : _editorState.selectedElementIds,
+        selectedGroupIds: enabled
+            ? const <String>{}
+            : _editorState.selectedGroupIds,
+        editingGroupId: enabled ? null : _editorState.editingGroupId,
         editingElementId: enabled ? null : _editorState.editingElementId,
       ),
     );
@@ -548,50 +609,72 @@ class MiDrawController extends ChangeNotifier {
     CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     _updateEditorState(
-      _editorState.copyWith(selectedElementIds: _activeElementIdSet()),
+      _editorState.copyWith(
+        selectedElementIds: _activeElementIdSet(),
+        editingGroupId: null,
+      ),
       captureUpdate: captureUpdate,
     );
   }
 
   /// Clears all selected elements.
+  ///
+  /// When [exitGroup] is `true` (the default), also exits any active nested
+  /// group editing context ([editingGroupId]).
   void clearSelection({
+    bool exitGroup = true,
     CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
-    if (_editorState.selectedElementIds.isEmpty) {
+    final nextEditingGroupId = exitGroup ? null : _editorState.editingGroupId;
+    if (_editorState.selectedElementIds.isEmpty &&
+        _editorState.selectedGroupIds.isEmpty &&
+        _editorState.editingGroupId == nextEditingGroupId) {
       return;
     }
     _updateEditorState(
-      _editorState.copyWith(selectedElementIds: const <String>{}),
+      _editorState.copyWith(
+        selectedElementIds: const <String>{},
+        selectedGroupIds: const <String>{},
+        editingGroupId: nextEditingGroupId,
+      ),
       captureUpdate: captureUpdate,
     );
   }
 
   /// Returns the topmost active element hit at [scenePoint] using the current
-  /// viewport zoom, or `null` if no element is hit.
+  /// viewport zoom and fractional-index z-order, or `null` if no element is
+  /// hit.
   ExcalidrawElement? hitTestAtPoint(
     Point2D scenePoint, {
     double threshold = defaultHitTestThreshold,
   }) => hitTestElements(
-    _scene.activeElements,
+    sortElementsByZOrder(_scene.activeElements),
     scenePoint,
     threshold: threshold,
     zoom: viewport.zoom,
   );
 
-  /// Hit-tests [scenePoint] and updates selection accordingly.
+  /// Hit-tests [scenePoint] and updates selection accordingly, respecting
+  /// element groups and [editingGroupId].
   ///
+  /// - When an element belonging to a group is hit, expands selection to all
+  ///   active siblings in that group (at the current [editingGroupId] level).
+  /// - If [editingGroupId] is set and the hit element is outside that group,
+  ///   exits [editingGroupId] before selecting the hit element/group.
   /// - When [toggle] is `true` (e.g. Shift+click), toggles selection of the
-  ///   hit element without clearing selection if [scenePoint] hits empty space.
-  /// - When [addToSelection] is `true`, adds the hit element to the current
-  ///   selection without clearing on empty space.
-  /// - Otherwise, selects the hit element exclusively, or clears selection when
-  ///   [scenePoint] hits empty space.
+  ///   hit element (or its group) without clearing selection on empty space.
+  /// - When [addToSelection] is `true`, adds the hit element (or its group)
+  ///   to the current selection without clearing on empty space.
+  /// - Otherwise, selects the hit element/group exclusively, or clears
+  ///   selection (and exits [editingGroupId]) when [scenePoint] hits empty
+  ///   space.
   ///
   /// Returns the hit [ExcalidrawElement], or `null` if empty space was hit.
   ExcalidrawElement? selectAtPoint(
     Point2D scenePoint, {
     bool addToSelection = false,
     bool toggle = false,
+    bool expandGroups = true,
     double threshold = defaultHitTestThreshold,
   }) {
     final hit = hitTestAtPoint(scenePoint, threshold: threshold);
@@ -601,21 +684,55 @@ class MiDrawController extends ChangeNotifier {
       }
       return null;
     }
-    if (toggle) {
-      toggleElementSelection(hit.id);
-    } else {
-      selectElement(hit.id, addToSelection: addToSelection);
+
+    var effectiveEditingGroupId = _editorState.editingGroupId;
+    if (effectiveEditingGroupId != null &&
+        !isElementInGroup(hit, effectiveEditingGroupId)) {
+      effectiveEditingGroupId = null;
     }
+
+    final targetIds = expandGroups
+        ? expandSelectionWithGroups(_scene.activeElements, <String>[
+            hit.id,
+          ], editingGroupId: effectiveEditingGroupId)
+        : <String>{hit.id};
+
+    final Set<String> nextIds;
+    if (toggle) {
+      final allSelected = targetIds.every(
+        _editorState.selectedElementIds.contains,
+      );
+      nextIds = Set<String>.from(_editorState.selectedElementIds);
+      if (allSelected) {
+        nextIds.removeAll(targetIds);
+      } else {
+        nextIds.addAll(targetIds);
+      }
+    } else if (addToSelection) {
+      nextIds = <String>{..._editorState.selectedElementIds, ...targetIds};
+    } else {
+      nextIds = targetIds;
+    }
+
+    _updateEditorState(
+      _editorState.copyWith(
+        selectedElementIds: nextIds,
+        editingGroupId: effectiveEditingGroupId,
+      ),
+    );
     return hit;
   }
 
   /// Selects all active elements intersecting (or contained within) [bounds].
   ///
-  /// When [addToSelection] is `true`, merges with the current selection.
-  /// Returns the list of elements matched by [bounds].
+  /// When [expandGroups] is `true` (the default), expands matched elements to
+  /// include all active siblings in the same selectable group (respecting
+  /// [editingGroupId]). When [addToSelection] is `true`, merges with the
+  /// current selection. Returns the list of elements matched by [bounds].
   List<ExcalidrawElement> selectInBounds(
     Bounds bounds, {
     bool addToSelection = false,
+    bool expandGroups = true,
     MarqueeSelectionMode mode = MarqueeSelectionMode.overlap,
   }) {
     final matches = getElementsInBounds(
@@ -623,11 +740,565 @@ class MiDrawController extends ChangeNotifier {
       bounds,
       mode: mode,
     );
-    selectElements(
-      matches.map((element) => element.id),
-      addToSelection: addToSelection,
-    );
+    final rawIds = matches.map((element) => element.id);
+    final targetIds = expandGroups
+        ? expandSelectionWithGroups(
+            _scene.activeElements,
+            rawIds,
+            editingGroupId: _editorState.editingGroupId,
+          )
+        : rawIds;
+    selectElements(targetIds, addToSelection: addToSelection);
     return matches;
+  }
+
+  /// Enters [groupId] for nested selection/editing.
+  ///
+  /// If [focusElementId] is provided and belongs to [groupId], selects that
+  /// element (or its immediate subgroup inside [groupId]). Otherwise selects
+  /// all active elements in [groupId].
+  ///
+  /// Does nothing if [groupId] does not exist among active elements.
+  void enterGroup(
+    String groupId, {
+    String? focusElementId,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (!groupExistsInElements(_scene.activeElements, groupId)) {
+      return;
+    }
+    Set<String> nextSelected;
+    if (focusElementId != null && _isActiveElementId(focusElementId)) {
+      nextSelected = expandSelectionWithGroups(_scene.activeElements, <String>[
+        focusElementId,
+      ], editingGroupId: groupId);
+    } else {
+      nextSelected = <String>{
+        for (final element in getElementsInGroup(
+          _scene.activeElements,
+          groupId,
+        ))
+          element.id,
+      };
+    }
+    _updateEditorState(
+      _editorState.copyWith(
+        editingGroupId: groupId,
+        selectedElementIds: nextSelected,
+        editingElementId: null,
+      ),
+      captureUpdate: captureUpdate,
+    );
+  }
+
+  /// Exits the current [editingGroupId], stepping up one level if nested.
+  ///
+  /// Returns `true` if [editingGroupId] changed.
+  bool exitGroup({
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    final current = _editorState.editingGroupId;
+    if (current == null) {
+      return false;
+    }
+    String? parentGroupId;
+    for (final element in _scene.activeElements) {
+      final idx = element.groupIds.indexOf(current);
+      if (idx != -1 && idx + 1 < element.groupIds.length) {
+        parentGroupId = element.groupIds[idx + 1];
+        break;
+      }
+    }
+    final nextSelected = expandSelectionWithGroups(
+      _scene.activeElements,
+      _editorState.selectedElementIds,
+      editingGroupId: parentGroupId,
+    );
+    _updateEditorState(
+      _editorState.copyWith(
+        editingGroupId: parentGroupId,
+        selectedElementIds: nextSelected,
+      ),
+      captureUpdate: captureUpdate,
+    );
+    return true;
+  }
+
+  /// Groups all active elements matching [elementIds] into a new group.
+  ///
+  /// If [editingGroupId] is active, the new group is inserted immediately
+  /// inside it so nested hierarchy is preserved. Returns the created group ID,
+  /// or `null` if grouping is not possible (e.g. view mode or fewer than 2
+  /// eligible elements / already sharing the same single group).
+  String? groupElements(
+    Iterable<String> elementIds, {
+    String? groupId,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (viewModeEnabled) {
+      return null;
+    }
+    final targetIds = elementIds.toSet();
+    final targetElements = <ExcalidrawElement>[
+      for (final element in _scene.activeElements)
+        if (targetIds.contains(element.id)) element,
+    ];
+    final currentEditingGroupId = _editorState.editingGroupId;
+    if (!canGroupElements(
+      targetElements,
+      editingGroupId: currentEditingGroupId,
+    )) {
+      return null;
+    }
+
+    final newGroupId = groupId ?? generateElementId(random: _random);
+    var changed = false;
+    final nextElements = <ExcalidrawElement>[
+      for (final element in _scene.elements)
+        if (targetIds.contains(element.id) &&
+            !element.isDeleted &&
+            element is! ExcalidrawOpaqueElement)
+          () {
+            final nextGroupIds = addElementToGroupIds(
+              element.groupIds,
+              newGroupId,
+              editingGroupId: currentEditingGroupId,
+            );
+            if (nextGroupIds == element.groupIds) {
+              return element;
+            }
+            changed = true;
+            return mutateElement(
+              element,
+              (current) => current.copyWithGroupIds(nextGroupIds),
+              random: _random,
+              now: _clock,
+            );
+          }()
+        else
+          element,
+    ];
+    if (!changed) {
+      return null;
+    }
+
+    _scene = _scene.copyWith(elements: nextElements);
+    final nextSelected = <String>{
+      for (final element in targetElements) element.id,
+    };
+    _editorState = _editorState.copyWith(
+      selectedElementIds: nextSelected,
+      selectedGroupIds: computeSelectedGroupIds(
+        _scene.activeElements,
+        nextSelected,
+        editingGroupId: currentEditingGroupId,
+      ),
+      editingElementId: null,
+    );
+    _captureHistory(captureUpdate);
+    notifyListeners();
+    return newGroupId;
+  }
+
+  /// Groups all currently selected elements into a new group.
+  String? groupSelectedElements({
+    String? groupId,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) => groupElements(
+    _editorState.selectedElementIds,
+    groupId: groupId,
+    captureUpdate: captureUpdate,
+  );
+
+  /// Ungroups the outermost selectable group(s) of [elementIds] (respecting
+  /// [editingGroupId]).
+  ///
+  /// Removes those group IDs from all elements belonging to them. Returns the
+  /// set of removed group IDs (empty if nothing was ungrouped).
+  Set<String> ungroupElements(
+    Iterable<String> elementIds, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (viewModeEnabled) {
+      return const <String>{};
+    }
+    final targetIds = elementIds.toSet();
+    final currentEditingGroupId = _editorState.editingGroupId;
+    final groupsToRemove = getTopLevelGroupIdsToUngroup(
+      _scene.activeElements,
+      targetIds,
+      editingGroupId: currentEditingGroupId,
+    );
+    if (groupsToRemove.isEmpty) {
+      return const <String>{};
+    }
+
+    var changed = false;
+    final nextElements = <ExcalidrawElement>[
+      for (final element in _scene.elements)
+        if (!element.isDeleted && element.groupIds.any(groupsToRemove.contains))
+          () {
+            final nextGroupIds = removeGroupIds(
+              element.groupIds,
+              groupsToRemove,
+            );
+            changed = true;
+            return mutateElement(
+              element,
+              (current) => current.copyWithGroupIds(nextGroupIds),
+              random: _random,
+              now: _clock,
+            );
+          }()
+        else
+          element,
+    ];
+    if (!changed) {
+      return const <String>{};
+    }
+
+    _scene = _scene.copyWith(elements: nextElements);
+    final nextEditingGroupId =
+        currentEditingGroupId != null &&
+            groupExistsInElements(_scene.activeElements, currentEditingGroupId)
+        ? currentEditingGroupId
+        : null;
+    _editorState = _editorState.copyWith(
+      editingGroupId: nextEditingGroupId,
+      selectedGroupIds: computeSelectedGroupIds(
+        _scene.activeElements,
+        _editorState.selectedElementIds,
+        editingGroupId: nextEditingGroupId,
+      ),
+    );
+    _captureHistory(captureUpdate);
+    notifyListeners();
+    return groupsToRemove;
+  }
+
+  /// Ungroups the outermost selectable group(s) of [selectedElements].
+  Set<String> ungroupSelectedElements({
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) => ungroupElements(
+    _editorState.selectedElementIds,
+    captureUpdate: captureUpdate,
+  );
+
+  /// Reorders [elementIds] in z-order according to [action], updating minimal
+  /// Excalidraw fractional `index` values.
+  ///
+  /// Only elements whose fractional `index` changed have their `version`,
+  /// `versionNonce`, and `updated` bumped. Returns the set of changed element
+  /// IDs (empty when [viewModeEnabled] is `true` or order is unchanged).
+  Set<String> reorderElements(
+    Iterable<String> elementIds,
+    ZOrderAction action, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (viewModeEnabled) {
+      return const <String>{};
+    }
+    final targetIds = elementIds.toSet();
+    if (targetIds.isEmpty) {
+      return const <String>{};
+    }
+    final result = computeZOrderChange(_scene.elements, targetIds, action);
+    if (!result.hasChanges) {
+      return const <String>{};
+    }
+    final bumpedElements = <ExcalidrawElement>[
+      for (final element in result.elements)
+        if (result.changedIds.contains(element.id))
+          bumpElementVersion(element, random: _random, now: _clock)
+        else
+          element,
+    ];
+    _scene = _scene.copyWith(elements: bumpedElements);
+    _captureHistory(captureUpdate);
+    notifyListeners();
+    return result.changedIds;
+  }
+
+  /// Sends the currently selected elements to the very back (lowest z-order).
+  Set<String> sendSelectedToBack({
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) => reorderElements(
+    _editorState.selectedElementIds,
+    ZOrderAction.sendToBack,
+    captureUpdate: captureUpdate,
+  );
+
+  /// Sends the currently selected elements one slot backward in z-order.
+  Set<String> sendSelectedBackward({
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) => reorderElements(
+    _editorState.selectedElementIds,
+    ZOrderAction.sendBackward,
+    captureUpdate: captureUpdate,
+  );
+
+  /// Brings the currently selected elements one slot forward in z-order.
+  Set<String> bringSelectedForward({
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) => reorderElements(
+    _editorState.selectedElementIds,
+    ZOrderAction.bringForward,
+    captureUpdate: captureUpdate,
+  );
+
+  /// Brings the currently selected elements to the very front (highest
+  /// z-order).
+  Set<String> bringSelectedToFront({
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) => reorderElements(
+    _editorState.selectedElementIds,
+    ZOrderAction.bringToFront,
+    captureUpdate: captureUpdate,
+  );
+
+  /// Updates the display [name] of the [ExcalidrawFrameElement] with [frameId].
+  ///
+  /// Returns the updated frame, or `null` if [frameId] does not reference an
+  /// active unlocked frame or [viewModeEnabled] is `true`.
+  ExcalidrawFrameElement? renameFrame(
+    String frameId,
+    String name, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (viewModeEnabled) {
+      return null;
+    }
+    ExcalidrawFrameElement? updated;
+    var changed = false;
+    final nextElements = <ExcalidrawElement>[
+      for (final element in _scene.elements)
+        if (element.id == frameId &&
+            element is ExcalidrawFrameElement &&
+            !element.isDeleted &&
+            !element.locked)
+          () {
+            final trimmed = name.trim();
+            final next = mutateElement(
+              element,
+              (current) => current.copyWith(name: trimmed),
+              random: _random,
+              now: _clock,
+            );
+            changed = next != element;
+            updated = next;
+            return next;
+          }()
+        else
+          element,
+    ];
+    if (changed) {
+      _scene = _scene.copyWith(elements: nextElements);
+      _captureHistory(captureUpdate);
+      notifyListeners();
+    }
+    return updated;
+  }
+
+  /// Assigns or clears `frameId` on all unlocked active non-frame elements
+  /// matching [elementIds].
+  List<ExcalidrawElement> setElementsFrame(
+    Iterable<String> elementIds,
+    String? frameId, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (viewModeEnabled) {
+      return const <ExcalidrawElement>[];
+    }
+    final targetIds = elementIds.toSet();
+    if (targetIds.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+    if (frameId != null &&
+        !_scene.activeElements.any(
+          (e) => e.id == frameId && e is ExcalidrawFrameElement,
+        )) {
+      return const <ExcalidrawElement>[];
+    }
+    var changed = false;
+    final updated = <ExcalidrawElement>[];
+    final nextElements = <ExcalidrawElement>[
+      for (final element in _scene.elements)
+        if (targetIds.contains(element.id) &&
+            !element.isDeleted &&
+            !element.locked &&
+            element is! ExcalidrawFrameElement &&
+            element.id != frameId &&
+            element.frameId != frameId)
+          () {
+            final next = mutateElement(
+              element,
+              (current) => copyWithFrameId(current, frameId),
+              random: _random,
+              now: _clock,
+            );
+            changed = true;
+            updated.add(next);
+            return next;
+          }()
+        else
+          element,
+    ];
+    if (changed) {
+      _scene = _scene.copyWith(elements: nextElements);
+      _captureHistory(captureUpdate);
+      notifyListeners();
+    }
+    return List<ExcalidrawElement>.unmodifiable(updated);
+  }
+
+  /// Adds [frame] to the scene and assigns any unframed active elements whose
+  /// centers lie inside [frame]'s bounds to `frame.id`.
+  ///
+  /// When [select] is `true` (the default), selects the new frame.
+  ExcalidrawFrameElement addFrameWithContainedChildren(
+    ExcalidrawFrameElement frame, {
+    bool select = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    final adoptedIds = <String>{
+      for (final element in _scene.activeElements)
+        if (element.frameId == null && isElementCenterInFrame(element, frame))
+          element.id,
+    };
+    final nextElements = <ExcalidrawElement>[
+      frame,
+      for (final element in _scene.elements)
+        if (adoptedIds.contains(element.id))
+          mutateElement(
+            element,
+            (current) => copyWithFrameId(current, frame.id),
+            random: _random,
+            now: _clock,
+          )
+        else
+          element,
+    ];
+    _scene = _scene.copyWith(elements: nextElements);
+    if (select) {
+      _editorState = _editorState.copyWith(
+        selectedElementIds: <String>{frame.id},
+        selectedGroupIds: const <String>{},
+        editingGroupId: null,
+        editingElementId: null,
+      );
+    }
+    _captureHistory(captureUpdate);
+    notifyListeners();
+    return frame;
+  }
+
+  /// Sets the `locked` flag on all active elements matching [elementIds].
+  ///
+  /// Returns the IDs of elements whose `locked` state changed.
+  Set<String> setElementsLocked(
+    Iterable<String> elementIds, {
+    required bool locked,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (viewModeEnabled) {
+      return const <String>{};
+    }
+    final targetIds = elementIds.toSet();
+    if (targetIds.isEmpty) {
+      return const <String>{};
+    }
+    final changedIds = <String>{};
+    final nextElements = <ExcalidrawElement>[
+      for (final element in _scene.elements)
+        if (targetIds.contains(element.id) &&
+            !element.isDeleted &&
+            element.locked != locked)
+          () {
+            final next = mutateElement(
+              element,
+              (current) => copyWithLocked(current, locked: locked),
+              random: _random,
+              now: _clock,
+            );
+            changedIds.add(next.id);
+            return next;
+          }()
+        else
+          element,
+    ];
+    if (changedIds.isNotEmpty) {
+      _scene = _scene.copyWith(elements: nextElements);
+      _captureHistory(captureUpdate);
+      notifyListeners();
+    }
+    return changedIds;
+  }
+
+  /// Locks all active elements matching [elementIds].
+  Set<String> lockElements(Iterable<String> elementIds) =>
+      setElementsLocked(elementIds, locked: true);
+
+  /// Unlocks all active elements matching [elementIds].
+  Set<String> unlockElements(Iterable<String> elementIds) =>
+      setElementsLocked(elementIds, locked: false);
+
+  /// Locks all currently selected elements.
+  Set<String> lockSelectedElements() =>
+      lockElements(_editorState.selectedElementIds);
+
+  /// Unlocks all currently selected elements.
+  Set<String> unlockSelectedElements() =>
+      unlockElements(_editorState.selectedElementIds);
+
+  /// Toggles lock state on all currently selected elements: unlocks if all are
+  /// locked, otherwise locks them.
+  Set<String> toggleLockSelectedElements() => setElementsLocked(
+    _editorState.selectedElementIds,
+    locked: !areSelectedElementsLocked,
+  );
+
+  /// Sets or clears the `link` URL on the active unlocked element [elementId].
+  ///
+  /// The [link] value is normalized via [normalizeElementLink]. Empty strings
+  /// or disallowed schemes clear the link to `null`. Returns the updated
+  /// element, or `null` when unchanged, locked, deleted, or in view mode.
+  ExcalidrawElement? setElementLink(
+    String elementId,
+    String? link, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (viewModeEnabled) {
+      return null;
+    }
+    final normalized = normalizeElementLink(link);
+    ExcalidrawElement? updated;
+    var changed = false;
+    final nextElements = <ExcalidrawElement>[
+      for (final element in _scene.elements)
+        if (element.id == elementId &&
+            !element.isDeleted &&
+            !element.locked &&
+            element.link != normalized)
+          () {
+            final next = mutateElement(
+              element,
+              (current) => copyWithLink(current, normalized),
+              random: _random,
+              now: _clock,
+            );
+            changed = true;
+            updated = next;
+            return next;
+          }()
+        else
+          element,
+    ];
+    if (changed) {
+      _scene = _scene.copyWith(elements: nextElements);
+      _captureHistory(captureUpdate);
+      notifyListeners();
+    }
+    return updated;
   }
 
   /// Sets or clears the element ID currently being edited inline.
@@ -1224,6 +1895,22 @@ class MiDrawController extends ChangeNotifier {
     CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
   }) {
     final targetIds = elementIds.toSet();
+    final movedFrameIds = <String>{
+      for (final element in _scene.activeElements)
+        if (targetIds.contains(element.id) &&
+            element is ExcalidrawFrameElement &&
+            !element.locked)
+          element.id,
+    };
+    if (movedFrameIds.isNotEmpty) {
+      for (final element in _scene.activeElements) {
+        if (element.frameId != null &&
+            movedFrameIds.contains(element.frameId) &&
+            !element.locked) {
+          targetIds.add(element.id);
+        }
+      }
+    }
     final moved = updateElements(
       targetIds,
       (element) => element.locked || element.isDeleted
@@ -1257,6 +1944,69 @@ class MiDrawController extends ChangeNotifier {
     bumpVersion: bumpVersion,
     captureUpdate: captureUpdate,
   );
+
+  /// Aligns currently selected unlocked elements according to [alignment],
+  /// keeping grouped elements moving as rigid units and updating bound arrows.
+  ///
+  /// Returns the IDs of elements that moved.
+  Set<String> alignSelectedElements(
+    ElementAlignment alignment, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (viewModeEnabled) {
+      return const <String>{};
+    }
+    final deltas = computeAlignDeltas(
+      selectedElements,
+      alignment,
+      editingGroupId: editingGroupId,
+    );
+    return _applyTranslationDeltas(deltas, captureUpdate: captureUpdate);
+  }
+
+  /// Distributes currently selected unlocked elements evenly along
+  /// [distribution], keeping grouped elements moving as rigid units and
+  /// updating bound arrows.
+  ///
+  /// Returns the IDs of elements that moved.
+  Set<String> distributeSelectedElements(
+    ElementDistribution distribution, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (viewModeEnabled) {
+      return const <String>{};
+    }
+    final deltas = computeDistributeDeltas(
+      selectedElements,
+      distribution,
+      editingGroupId: editingGroupId,
+    );
+    return _applyTranslationDeltas(deltas, captureUpdate: captureUpdate);
+  }
+
+  Set<String> _applyTranslationDeltas(
+    Map<String, (double dx, double dy)> deltas, {
+    required CaptureUpdateAction captureUpdate,
+  }) {
+    if (deltas.isEmpty) {
+      return const <String>{};
+    }
+    final moved = updateElements(deltas.keys, (element) {
+      final delta = deltas[element.id];
+      if (delta == null || element.locked || element.isDeleted) {
+        return element;
+      }
+      return translateElement(element, dx: delta.$1, dy: delta.$2);
+    }, captureUpdate: CaptureUpdateAction.eventually);
+    if (moved.isNotEmpty) {
+      _syncBoundArrowsAfterTransform(
+        deltas.keys,
+        captureUpdate: CaptureUpdateAction.eventually,
+      );
+      _captureHistory(captureUpdate);
+    }
+    return deltas.keys.toSet();
+  }
 
   /// Resizes all unlocked [selectedElements] by dragging [handle] from
   /// [startPointer] to [currentPointer] in scene coordinates.
@@ -1555,12 +2305,25 @@ class MiDrawController extends ChangeNotifier {
       return const <ExcalidrawElement>[];
     }
 
+    final deletedFrameIds = <String>{
+      for (final element in deleted)
+        if (element is ExcalidrawFrameElement) element.id,
+    };
     final cleanup = fixBindingsAfterDeletion(nextElements, deletedIds);
-    final finalElements = cleanup.affectedIds.isEmpty
+    final affectedIds = cleanup.affectedIds;
+    final finalElements = (affectedIds.isEmpty && deletedFrameIds.isEmpty)
         ? nextElements
         : <ExcalidrawElement>[
             for (final element in cleanup.elements)
-              if (cleanup.affectedIds.contains(element.id))
+              if (deletedFrameIds.contains(element.frameId) &&
+                  !element.isDeleted)
+                mutateElement(
+                  element,
+                  (current) => copyWithFrameId(current, null),
+                  random: _random,
+                  now: _clock,
+                )
+              else if (affectedIds.contains(element.id))
                 bumpElementVersion(element, random: _random, now: _clock)
               else
                 element,
@@ -1636,10 +2399,9 @@ class MiDrawController extends ChangeNotifier {
       return const <ExcalidrawElement>[];
     }
 
-    final fixedCopies = fixBindingsAfterDuplication(
-      originals,
-      copies,
-      origToNewId,
+    final fixedCopies = remapGroupIdsForDuplication(
+      fixBindingsAfterDuplication(originals, copies, origToNewId),
+      generateGroupId: () => generateElementId(random: _random),
     );
     final startIdx = workingElements.length - copies.length;
     workingElements.replaceRange(startIdx, workingElements.length, fixedCopies);
@@ -1772,10 +2534,9 @@ class MiDrawController extends ChangeNotifier {
       return const <ExcalidrawElement>[];
     }
 
-    final fixedCopies = fixBindingsAfterDuplication(
-      originals,
-      copies,
-      origToNewId,
+    final fixedCopies = remapGroupIdsForDuplication(
+      fixBindingsAfterDuplication(originals, copies, origToNewId),
+      generateGroupId: () => generateElementId(random: _random),
     );
     final startIdx = workingElements.length - copies.length;
     workingElements.replaceRange(startIdx, workingElements.length, fixedCopies);
@@ -1934,11 +2695,19 @@ class MiDrawController extends ChangeNotifier {
     if (next == _editorState) {
       return;
     }
-    final selectionChanged = !_setEquals(
-      next.selectedElementIds,
-      _editorState.selectedElementIds,
-    );
-    _editorState = next;
+    final selectionChanged =
+        !_setEquals(next.selectedElementIds, _editorState.selectedElementIds) ||
+        next.editingGroupId != _editorState.editingGroupId;
+    final resolvedNext = selectionChanged
+        ? next.copyWith(
+            selectedGroupIds: computeSelectedGroupIds(
+              _scene.activeElements,
+              next.selectedElementIds,
+              editingGroupId: next.editingGroupId,
+            ),
+          )
+        : next;
+    _editorState = resolvedNext;
     if (selectionChanged) {
       _captureHistory(captureUpdate);
     }

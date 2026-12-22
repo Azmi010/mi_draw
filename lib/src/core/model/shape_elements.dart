@@ -124,6 +124,14 @@ class ExcalidrawRectangleElement extends ExcalidrawElement {
       copyWith(x: x, y: y);
 
   @override
+  ExcalidrawRectangleElement copyWithGroupIds(List<String> groupIds) =>
+      copyWith(groupIds: groupIds);
+
+  @override
+  ExcalidrawRectangleElement copyWithIndex(String? index) =>
+      copyWith(index: index);
+
+  @override
   ExcalidrawRectangleElement copyWithGeometry({
     double? x,
     double? y,
@@ -309,6 +317,14 @@ class ExcalidrawEllipseElement extends ExcalidrawElement {
       copyWith(x: x, y: y);
 
   @override
+  ExcalidrawEllipseElement copyWithGroupIds(List<String> groupIds) =>
+      copyWith(groupIds: groupIds);
+
+  @override
+  ExcalidrawEllipseElement copyWithIndex(String? index) =>
+      copyWith(index: index);
+
+  @override
   ExcalidrawEllipseElement copyWithGeometry({
     double? x,
     double? y,
@@ -492,6 +508,14 @@ class ExcalidrawDiamondElement extends ExcalidrawElement {
   @override
   ExcalidrawDiamondElement copyWithPosition({double? x, double? y}) =>
       copyWith(x: x, y: y);
+
+  @override
+  ExcalidrawDiamondElement copyWithGroupIds(List<String> groupIds) =>
+      copyWith(groupIds: groupIds);
+
+  @override
+  ExcalidrawDiamondElement copyWithIndex(String? index) =>
+      copyWith(index: index);
 
   @override
   ExcalidrawDiamondElement copyWithGeometry({

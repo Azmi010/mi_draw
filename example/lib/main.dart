@@ -394,54 +394,15 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
             onPressed: _controller.canRedo ? _controller.redo : null,
           ),
           IconButton(
-            tooltip: 'Tema Gelap/Terang',
+            tooltip: _controller.appState.gridModeEnabled
+                ? 'Matikan Grid & Snap'
+                : 'Aktifkan Grid & Snap',
             icon: Icon(
-              _controller.appState.theme == ExcalidrawTheme.dark
-                  ? Icons.light_mode
-                  : Icons.dark_mode,
+              _controller.appState.gridModeEnabled
+                  ? Icons.grid_on
+                  : Icons.grid_off,
             ),
-            onPressed: () {
-              final next = _controller.appState.theme == ExcalidrawTheme.dark
-                  ? ExcalidrawTheme.light
-                  : ExcalidrawTheme.dark;
-              _controller.setTheme(next);
-            },
-          ),
-          IconButton(
-            tooltip: 'Buka .excalidraw',
-            icon: const Icon(Icons.folder_open),
-            onPressed: _showOpenDialog,
-          ),
-          IconButton(
-            tooltip: 'Fit to content',
-            icon: const Icon(Icons.fit_screen),
-            onPressed: _controller.fitToContent,
-          ),
-          IconButton(
-            tooltip: 'Reset viewport',
-            icon: const Icon(Icons.center_focus_strong),
-            onPressed: _controller.resetViewport,
-          ),
-          IconButton(
-            tooltip: 'Tempel (Paste)',
-            icon: const Icon(Icons.content_paste),
-            onPressed: _controller.viewModeEnabled
-                ? null
-                : () async {
-                    final messenger = ScaffoldMessenger.of(context);
-                    final pasted =
-                        await _canvasKey.currentState?.pasteFromClipboard() ??
-                        const <ExcalidrawElement>[];
-                    if (mounted && pasted.isEmpty) {
-                      messenger.showSnackBar(
-                        const SnackBar(
-                          content: Text(
-                            'Clipboard tidak berisi elemen Excalidraw.',
-                          ),
-                        ),
-                      );
-                    }
-                  },
+            onPressed: _controller.toggleGridMode,
           ),
           PopupMenuButton<_ExportFormat>(
             tooltip: 'Export',
@@ -459,6 +420,63 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
               PopupMenuItem(
                 value: _ExportFormat.json,
                 child: Text('Export .excalidraw JSON'),
+              ),
+            ],
+          ),
+          PopupMenuButton<String>(
+            tooltip: 'Menu lainnya',
+            onSelected: (value) async {
+              switch (value) {
+                case 'theme':
+                  final next =
+                      _controller.appState.theme == ExcalidrawTheme.dark
+                      ? ExcalidrawTheme.light
+                      : ExcalidrawTheme.dark;
+                  _controller.setTheme(next);
+                case 'open':
+                  await _showOpenDialog();
+                case 'fit':
+                  _controller.fitToContent();
+                case 'reset':
+                  _controller.resetViewport();
+                case 'paste':
+                  final messenger = ScaffoldMessenger.of(context);
+                  final pasted =
+                      await _canvasKey.currentState?.pasteFromClipboard() ??
+                      const <ExcalidrawElement>[];
+                  if (mounted && pasted.isEmpty) {
+                    messenger.showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Clipboard tidak berisi elemen Excalidraw.',
+                        ),
+                      ),
+                    );
+                  }
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'theme',
+                child: Text(
+                  _controller.appState.theme == ExcalidrawTheme.dark
+                      ? 'Tema Terang'
+                      : 'Tema Gelap',
+                ),
+              ),
+              const PopupMenuItem(
+                value: 'open',
+                child: Text('Buka .excalidraw'),
+              ),
+              const PopupMenuItem(value: 'fit', child: Text('Fit to content')),
+              const PopupMenuItem(
+                value: 'reset',
+                child: Text('Reset viewport'),
+              ),
+              PopupMenuItem(
+                value: 'paste',
+                enabled: !_controller.viewModeEnabled,
+                child: const Text('Tempel (Paste)'),
               ),
             ],
           ),

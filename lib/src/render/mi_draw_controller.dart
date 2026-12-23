@@ -219,6 +219,9 @@ class MiDrawController extends ChangeNotifier {
   /// Whether the editor is in read-only view mode.
   bool get viewModeEnabled => _editorState.viewModeEnabled;
 
+  /// Whether object edge/center and gap snapping is enabled during drags.
+  bool get objectsSnapModeEnabled => _editorState.objectsSnapModeEnabled;
+
   /// Default styling applied to newly created elements.
   EditorStyleState get currentStyle => _editorState.currentStyle;
 
@@ -497,6 +500,21 @@ class MiDrawController extends ChangeNotifier {
   /// Sets whether the active tool stays locked after a drawing action.
   void setToolLocked({required bool locked}) {
     _updateEditorState(_editorState.copyWith(toolLocked: locked));
+  }
+
+  /// Enables or disables object snapping during interactive drags.
+  void setObjectsSnapMode({required bool enabled}) {
+    if (_editorState.objectsSnapModeEnabled == enabled) {
+      return;
+    }
+    _updateEditorState(_editorState.copyWith(objectsSnapModeEnabled: enabled));
+  }
+
+  /// Toggles object snapping on or off and returns the new value.
+  bool toggleObjectsSnapMode() {
+    final next = !_editorState.objectsSnapModeEnabled;
+    setObjectsSnapMode(enabled: next);
+    return next;
   }
 
   /// Enables or disables read-only view mode.
@@ -1691,6 +1709,13 @@ class MiDrawController extends ChangeNotifier {
   /// Enables or disables the background grid in [AppState.gridModeEnabled].
   void setGridModeEnabled({required bool enabled}) {
     updateAppState((current) => current.copyWith(gridModeEnabled: enabled));
+  }
+
+  /// Toggles [AppState.gridModeEnabled] and returns the new value.
+  bool toggleGridMode() {
+    final next = !appState.gridModeEnabled;
+    setGridModeEnabled(enabled: next);
+    return next;
   }
 
   /// Updates [AppState.gridSize] (must be `> 0`).

@@ -193,6 +193,7 @@ class EditorState {
     this.editingGroupId,
     this.editingElementId,
     this.viewModeEnabled = false,
+    this.objectsSnapModeEnabled = true,
     this.currentStyle = const EditorStyleState(),
   }) : selectedElementIds = Set<String>.unmodifiable(selectedElementIds),
        selectedGroupIds = Set<String>.unmodifiable(selectedGroupIds);
@@ -218,6 +219,9 @@ class EditorState {
   /// Whether the canvas is in read-only view mode.
   final bool viewModeEnabled;
 
+  /// Whether object edge/center and gap snapping is enabled during drags.
+  final bool objectsSnapModeEnabled;
+
   /// Default styling applied to newly created elements.
   final EditorStyleState currentStyle;
 
@@ -236,6 +240,7 @@ class EditorState {
     Object? editingGroupId = _editorFieldUnset,
     Object? editingElementId = _editorFieldUnset,
     bool? viewModeEnabled,
+    bool? objectsSnapModeEnabled,
     EditorStyleState? currentStyle,
   }) => EditorState(
     activeTool: activeTool ?? this.activeTool,
@@ -249,6 +254,8 @@ class EditorState {
         ? this.editingElementId
         : editingElementId as String?,
     viewModeEnabled: viewModeEnabled ?? this.viewModeEnabled,
+    objectsSnapModeEnabled:
+        objectsSnapModeEnabled ?? this.objectsSnapModeEnabled,
     currentStyle: currentStyle ?? this.currentStyle,
   );
 
@@ -263,6 +270,7 @@ class EditorState {
           other.editingGroupId == editingGroupId &&
           other.editingElementId == editingElementId &&
           other.viewModeEnabled == viewModeEnabled &&
+          other.objectsSnapModeEnabled == objectsSnapModeEnabled &&
           other.currentStyle == currentStyle);
 
   @override
@@ -274,6 +282,7 @@ class EditorState {
     editingGroupId,
     editingElementId,
     viewModeEnabled,
+    objectsSnapModeEnabled,
     currentStyle,
   );
 

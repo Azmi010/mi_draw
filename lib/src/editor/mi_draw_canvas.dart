@@ -10,6 +10,7 @@ import '../core/geometry/bounds.dart';
 import '../core/geometry/element_bounds.dart';
 import '../core/geometry/element_resize.dart';
 import '../core/geometry/element_rotate.dart';
+import '../core/geometry/snapping.dart';
 import '../core/geometry/viewport.dart';
 import '../core/group/groups.dart';
 import '../core/history/history.dart';
@@ -142,6 +143,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   bool _didResizeElements = false;
   List<ExcalidrawElement>? _rotateInitialElements;
   bool _didRotateElements = false;
+  List<SnapGuide> _snapGuides = const <SnapGuide>[];
   TransformHandleType? _hoveredHandle;
   double _hoveredSelectionAngle = 0;
   final GlobalKey<MiDrawTextOverlayState> _textOverlayKey =
@@ -534,6 +536,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   void _resetSelectionGestureState() {
     final hadMarquee = _marqueeBounds != null;
     final hadHandle = _activeHandle != null;
+    final hadSnapGuides = _snapGuides.isNotEmpty;
     _selectionPointerStart = null;
     _selectionDidDrag = false;
     _pendingNarrowSelectionId = null;
@@ -545,12 +548,29 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
     _didResizeElements = false;
     _rotateInitialElements = null;
     _didRotateElements = false;
-    if (hadMarquee || hadHandle) {
+    _snapGuides = const <SnapGuide>[];
+    if (hadMarquee || hadHandle || hadSnapGuides) {
       setState(() {
         _marqueeBounds = null;
         _activeHandle = null;
+        _snapGuides = const <SnapGuide>[];
       });
     }
+  }
+
+  bool _snapGuidesEqual(List<SnapGuide> a, List<SnapGuide> b) {
+    if (identical(a, b)) {
+      return true;
+    }
+    if (a.length != b.length) {
+      return false;
+    }
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] != b[i]) {
+        return false;
+      }
+    }
+    return true;
   }
 
   bool _isStylusKind(PointerDeviceKind kind) =>
@@ -697,9 +717,72 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
           _marqueeBounds = bounds;
         });
       } else if (_moveInitialElements != null && _selectionDidDrag) {
-        final totalDx = scenePt.x - _selectionPointerStart!.x;
-        final totalDy = scenePt.y - _selectionPointerStart!.y;
+        final rawDx = scenePt.x - _selectionPointerStart!.x;
+        final rawDy = scenePt.y - _selectionPointerStart!.y;
         final snapshots = _moveInitialElements!;
+        var appliedDx = rawDx;
+        var appliedDy = rawDy;
+        var nextGuides = const <SnapGuide>[];
+
+        final bypassSnap = keyboard.isControlPressed || keyboard.isMetaPressed;
+        final gridSize = widget.controller.appState.gridSize;
+        final useGridSnap =
+            !bypassSnap &&
+            widget.controller.appState.gridModeEnabled &&
+            gridSize > 0;
+
+        if (useGridSnap) {
+          final candidateBounds = Bounds.unionAll(
+            snapshots.values.map(
+              (initial) => getElementBounds(
+                initial.copyWithPosition(
+                  x: initial.x + rawDx,
+                  y: initial.y + rawDy,
+                ),
+              ),
+            ),
+          );
+          final gridOffset = getGridSnapOffset(candidateBounds, gridSize);
+          appliedDx += gridOffset.x;
+          appliedDy += gridOffset.y;
+        } else if (!bypassSnap && widget.controller.objectsSnapModeEnabled) {
+          final excludedIds = <String>{
+            ...snapshots.keys,
+            ...widget.controller.selectedElementIds,
+            ..._collectBoundArrowIds(
+              snapshots.keys,
+              excluding: snapshots.keys.toSet(),
+            ),
+          };
+          final candidateBounds = Bounds.unionAll(
+            snapshots.values.map(
+              (initial) => getElementBounds(
+                initial.copyWithPosition(
+                  x: initial.x + rawDx,
+                  y: initial.y + rawDy,
+                ),
+              ),
+            ),
+          );
+          final references = widget.controller.scene.activeElements.where(
+            (element) => !excludedIds.contains(element.id),
+          );
+          final snapResult = snapToObjects(
+            selectionBounds: candidateBounds,
+            referenceElements: references,
+            snapDistance: snapDistanceForZoom(widget.controller.viewport.zoom),
+          );
+          appliedDx += snapResult.offsetX;
+          appliedDy += snapResult.offsetY;
+          nextGuides = snapResult.guides;
+        }
+
+        if (!_snapGuidesEqual(_snapGuides, nextGuides)) {
+          setState(() {
+            _snapGuides = nextGuides;
+          });
+        }
+
         widget.controller
           ..updateElements(
             snapshots.keys,
@@ -709,8 +792,8 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                 return current;
               }
               return current.copyWithPosition(
-                x: initial.x + totalDx,
-                y: initial.y + totalDy,
+                x: initial.x + appliedDx,
+                y: initial.y + appliedDy,
               );
             },
             bumpVersion: false,
@@ -1793,7 +1876,8 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                           (widget.controller.hasSelection ||
                               widget.controller.editingGroupId != null ||
                               _marqueeBounds != null ||
-                              _suggestedBindings.isNotEmpty))
+                              _suggestedBindings.isNotEmpty ||
+                              _snapGuides.isNotEmpty))
                         CustomPaint(
                           size: Size(width, height),
                           painter: _SelectionOverlayPainter(
@@ -1806,6 +1890,7 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                             selectedGroupIds:
                                 widget.controller.selectedGroupIds,
                             editingGroupBounds: _computeEditingGroupBounds(),
+                            snapGuides: _snapGuides,
                           ),
                         ),
                       if (_previewElement != null)
@@ -2090,6 +2175,7 @@ class _SelectionOverlayPainter extends CustomPainter {
     this.suggestedBindings = const <ExcalidrawElement>[],
     this.selectedGroupIds = const <String>{},
     this.editingGroupBounds,
+    this.snapGuides = const <SnapGuide>[],
   });
 
   final List<ExcalidrawElement> selectedElements;
@@ -2099,18 +2185,21 @@ class _SelectionOverlayPainter extends CustomPainter {
   final List<ExcalidrawElement> suggestedBindings;
   final Set<String> selectedGroupIds;
   final Bounds? editingGroupBounds;
+  final List<SnapGuide> snapGuides;
 
   static const Color _selectionColor = Color(0xff6965db);
   static const Color _handleFillColor = Color(0xffffffff);
   static const Color _marqueeFillColor = Color(0x146965db);
   static const Color _bindingHighlightColor = Color(0x556965db);
+  static const Color _snapGuideColor = Color(0xffff6b6b);
 
   @override
   void paint(Canvas canvas, Size size) {
     if (selectedElements.isEmpty &&
         editingGroupBounds == null &&
         marqueeBounds == null &&
-        suggestedBindings.isEmpty) {
+        suggestedBindings.isEmpty &&
+        snapGuides.isEmpty) {
       return;
     }
     canvas
@@ -2137,6 +2226,10 @@ class _SelectionOverlayPainter extends CustomPainter {
         dash: 6.0 / viewport.zoom,
         gap: 4.0 / viewport.zoom,
       );
+    }
+
+    if (snapGuides.isNotEmpty) {
+      _drawSnapGuides(canvas, snapGuides);
     }
 
     if (suggestedBindings.isNotEmpty) {
@@ -2344,6 +2437,79 @@ class _SelectionOverlayPainter extends CustomPainter {
     canvas.restore();
   }
 
+  void _drawSnapGuides(Canvas canvas, List<SnapGuide> guides) {
+    final zoom = viewport.zoom;
+    final paint = Paint()
+      ..color = _snapGuideColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0 / zoom
+      ..strokeCap = StrokeCap.round;
+    final crossSize = 3.0 / zoom;
+    final capSize = 4.0 / zoom;
+
+    for (final guide in guides) {
+      switch (guide) {
+        case PointSnapGuide():
+          if (guide.orientation == SnapOrientation.vertical) {
+            canvas.drawLine(
+              Offset(guide.value, guide.start),
+              Offset(guide.value, guide.end),
+              paint,
+            );
+          } else {
+            canvas.drawLine(
+              Offset(guide.start, guide.value),
+              Offset(guide.end, guide.value),
+              paint,
+            );
+          }
+          for (final point in guide.points) {
+            canvas
+              ..drawLine(
+                Offset(point.x - crossSize, point.y - crossSize),
+                Offset(point.x + crossSize, point.y + crossSize),
+                paint,
+              )
+              ..drawLine(
+                Offset(point.x - crossSize, point.y + crossSize),
+                Offset(point.x + crossSize, point.y - crossSize),
+                paint,
+              );
+          }
+        case GapSnapGuide():
+          if (guide.orientation == SnapOrientation.horizontal) {
+            final y = guide.crossAxis;
+            canvas
+              ..drawLine(Offset(guide.start, y), Offset(guide.end, y), paint)
+              ..drawLine(
+                Offset(guide.start, y - capSize),
+                Offset(guide.start, y + capSize),
+                paint,
+              )
+              ..drawLine(
+                Offset(guide.end, y - capSize),
+                Offset(guide.end, y + capSize),
+                paint,
+              );
+          } else {
+            final x = guide.crossAxis;
+            canvas
+              ..drawLine(Offset(x, guide.start), Offset(x, guide.end), paint)
+              ..drawLine(
+                Offset(x - capSize, guide.start),
+                Offset(x + capSize, guide.start),
+                paint,
+              )
+              ..drawLine(
+                Offset(x - capSize, guide.end),
+                Offset(x + capSize, guide.end),
+                paint,
+              );
+          }
+      }
+    }
+  }
+
   void _drawDashedRect(
     Canvas canvas,
     Rect rect,
@@ -2371,8 +2537,14 @@ class _SelectionOverlayPainter extends CustomPainter {
         selectedGroupIds.length != oldDelegate.selectedGroupIds.length ||
         !selectedGroupIds.containsAll(oldDelegate.selectedGroupIds) ||
         selectedElements.length != oldDelegate.selectedElements.length ||
-        suggestedBindings.length != oldDelegate.suggestedBindings.length) {
+        suggestedBindings.length != oldDelegate.suggestedBindings.length ||
+        snapGuides.length != oldDelegate.snapGuides.length) {
       return true;
+    }
+    for (var i = 0; i < snapGuides.length; i++) {
+      if (snapGuides[i] != oldDelegate.snapGuides[i]) {
+        return true;
+      }
     }
     for (var i = 0; i < selectedElements.length; i++) {
       if (selectedElements[i] != oldDelegate.selectedElements[i]) {

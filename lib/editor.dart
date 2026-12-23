@@ -2,6 +2,7 @@ export 'src/editor/canvas_gesture_router.dart';
 export 'src/editor/mi_draw_canvas.dart';
 export 'src/editor/mi_draw_color_panel.dart';
 export 'src/editor/mi_draw_config.dart';
+export 'src/editor/mi_draw_library_panel.dart';
 export 'src/editor/mi_draw_mobile_toolbar.dart';
 export 'src/editor/mi_draw_style_panel.dart';
 export 'src/editor/mi_draw_text_panel.dart';

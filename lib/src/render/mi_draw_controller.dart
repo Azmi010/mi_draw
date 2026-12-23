@@ -31,6 +31,7 @@ import '../core/model/scene.dart';
 import '../core/model/shape_drawing.dart';
 import '../core/model/special_elements.dart';
 import '../core/serialization/clipboard_codec.dart';
+import '../core/serialization/library_codec.dart';
 import '../core/serialization/scene_restore.dart';
 import '../core/z_order/z_order.dart';
 import 'excalidraw_font.dart';
@@ -128,6 +129,7 @@ class MiDrawController extends ChangeNotifier {
   Scene _scene;
   EditorState _editorState;
   ExcalidrawClipboardData? _internalClipboard;
+  List<ExcalidrawLibraryItem> _libraryItems = const <ExcalidrawLibraryItem>[];
   final math.Random? _random;
   final int Function()? _clock;
   final Store _store = Store();
@@ -228,6 +230,9 @@ class MiDrawController extends ChangeNotifier {
 
   /// Most recent [ExcalidrawClipboardData] copied or cut in this controller.
   ExcalidrawClipboardData? get internalClipboard => _internalClipboard;
+
+  /// Currently loaded reusable library items (`.excalidrawlib`).
+  List<ExcalidrawLibraryItem> get libraryItems => _libraryItems;
 
   /// Current viewport state from [viewportController].
   SceneViewport get viewport => viewportController.viewport;
@@ -2675,6 +2680,160 @@ class MiDrawController extends ChangeNotifier {
       offsetY: offsetY,
       centerAt: centerAt,
       select: select,
+    );
+  }
+
+  /// Replaces (or merges when [merge] is `true`) the loaded [libraryItems]
+  /// from [library].
+  void loadLibrary(ExcalidrawLibrary library, {bool merge = false}) {
+    if (!merge) {
+      _libraryItems = List<ExcalidrawLibraryItem>.unmodifiable(
+        library.libraryItems,
+      );
+      notifyListeners();
+      return;
+    }
+
+    final merged = List<ExcalidrawLibraryItem>.from(_libraryItems);
+    final indexById = <String, int>{
+      for (var i = 0; i < merged.length; i++) merged[i].id: i,
+    };
+    for (final item in library.libraryItems) {
+      final existingIdx = indexById[item.id];
+      if (existingIdx != null) {
+        merged[existingIdx] = item;
+      } else {
+        indexById[item.id] = merged.length;
+        merged.add(item);
+      }
+    }
+    _libraryItems = List<ExcalidrawLibraryItem>.unmodifiable(merged);
+    notifyListeners();
+  }
+
+  /// Parses [rawJson] as an `.excalidrawlib` (v1 or v2) document and loads its
+  /// items into [libraryItems].
+  ///
+  /// Returns the number of items loaded from [rawJson]. Throws a
+  /// [FormatException] if [rawJson] is not a valid Excalidraw library file.
+  int loadLibraryFromJsonString(String rawJson, {bool merge = false}) {
+    final library = ExcalidrawLibrary.fromJsonString(rawJson);
+    loadLibrary(library, merge: merge);
+    return library.length;
+  }
+
+  /// Adds [item] to [libraryItems] (replacing any existing item with the same
+  /// `id`).
+  void addLibraryItem(ExcalidrawLibraryItem item) {
+    final updated = List<ExcalidrawLibraryItem>.from(_libraryItems);
+    final existingIdx = updated.indexWhere((e) => e.id == item.id);
+    if (existingIdx >= 0) {
+      updated[existingIdx] = item;
+    } else {
+      updated.add(item);
+    }
+    _libraryItems = List<ExcalidrawLibraryItem>.unmodifiable(updated);
+    notifyListeners();
+  }
+
+  /// Snapshots the currently selected non-deleted elements into a new
+  /// [ExcalidrawLibraryItem] normalized around `(0, 0)` and adds it to
+  /// [libraryItems].
+  ///
+  /// Returns `null` if [viewModeEnabled] is `true` or nothing is selected.
+  ExcalidrawLibraryItem? addSelectionToLibrary({
+    String? name,
+    LibraryItemStatus status = LibraryItemStatus.unpublished,
+  }) {
+    if (viewModeEnabled) {
+      return null;
+    }
+    final activeSelected = selectedElements.where((e) => !e.isDeleted).toList();
+    if (activeSelected.isEmpty) {
+      return null;
+    }
+    final bounds = getCommonBounds(activeSelected);
+    final nowMs = (_clock ?? () => DateTime.now().millisecondsSinceEpoch)();
+    final normalized = <ExcalidrawElement>[
+      for (final element in activeSelected)
+        element.duplicateWith(
+          id: generateElementId(random: _random),
+          x: element.x - bounds.minX,
+          y: element.y - bounds.minY,
+          seed: element.seed,
+          version: 1,
+          versionNonce: generateVersionNonce(random: _random),
+          updated: nowMs,
+        ),
+    ];
+    final item = ExcalidrawLibraryItem(
+      id: generateElementId(random: _random),
+      created: nowMs,
+      status: status,
+      name: name,
+      elements: normalized,
+    );
+    addLibraryItem(item);
+    return item;
+  }
+
+  /// Removes the library item with [itemId] from [libraryItems].
+  ///
+  /// Returns `true` if an item was removed.
+  bool removeLibraryItem(String itemId) {
+    final next = _libraryItems.where((item) => item.id != itemId).toList();
+    if (next.length == _libraryItems.length) {
+      return false;
+    }
+    _libraryItems = List<ExcalidrawLibraryItem>.unmodifiable(next);
+    notifyListeners();
+    return true;
+  }
+
+  /// Clears all loaded [libraryItems].
+  void clearLibrary() {
+    if (_libraryItems.isEmpty) {
+      return;
+    }
+    _libraryItems = const <ExcalidrawLibraryItem>[];
+    notifyListeners();
+  }
+
+  /// Serializes the current [libraryItems] as an `.excalidrawlib` v2 JSON
+  /// string.
+  String exportLibraryJson({
+    bool pretty = false,
+    String source = ExcalidrawLibrary.defaultSource,
+  }) => ExcalidrawLibrary(
+    source: source,
+    libraryItems: _libraryItems,
+  ).toJsonString(pretty: pretty);
+
+  /// Inserts [item]'s elements onto [scene] using clipboard-compatible ID,
+  /// binding, and group remapping (`T2.24`).
+  ///
+  /// When [centerAt] is omitted, centers the inserted bounding box at the
+  /// current viewport center when available; otherwise inserts near `(0, 0)`.
+  List<ExcalidrawElement> insertLibraryItem(
+    ExcalidrawLibraryItem item, {
+    Point2D? centerAt,
+    bool select = true,
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (viewModeEnabled || item.elements.isEmpty) {
+      return const <ExcalidrawElement>[];
+    }
+    final targetCenter =
+        centerAt ?? viewportController.viewport.visibleSceneBounds.center;
+    final payload = ExcalidrawClipboardData.fromElements(
+      item.elements,
+      sceneFiles: _scene.files,
+    );
+    return pasteFromClipboardData(
+      payload,
+      centerAt: targetCenter,
+      select: select,
+      captureUpdate: captureUpdate,
     );
   }
 

@@ -79,11 +79,13 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
   CanvasInteractionPhase _phase = CanvasInteractionPhase.idle;
   int? _multiPointCount;
   bool _showColorPanel = false;
+  bool _showLibraryPanel = false;
 
   @override
   void initState() {
     super.initState();
     _controller = MiDrawController(initialScene: _buildShowcaseScene());
+    _controller.loadLibrary(_buildSampleLibrary());
     _controller.setTool(MiDrawTool.hand);
     _controller.addListener(_onControllerChanged);
     _controller.viewportController.addListener(_onControllerChanged);
@@ -374,6 +376,83 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
     );
   }
 
+  Future<void> _showImportLibraryDialog() async {
+    final textController = TextEditingController();
+    final messenger = ScaffoldMessenger.of(context);
+    final raw = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Import .excalidrawlib'),
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: textController,
+            maxLines: 8,
+            decoration: const InputDecoration(
+              border: OutlineInputBorder(),
+              hintText: 'Tempel JSON .excalidrawlib (v1 atau v2)',
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(textController.text),
+            child: const Text('Import'),
+          ),
+        ],
+      ),
+    );
+    textController.dispose();
+    if (raw == null || raw.trim().isEmpty || !mounted) return;
+    try {
+      final count = _controller.loadLibraryFromJsonString(raw, merge: true);
+      messenger.showSnackBar(
+        SnackBar(content: Text('Berhasil import $count item library.')),
+      );
+    } on FormatException catch (e) {
+      messenger.showSnackBar(
+        SnackBar(content: Text('Format library tidak valid: ${e.message}')),
+      );
+    }
+  }
+
+  Future<void> _showExportLibraryDialog() async {
+    final jsonText = _controller.exportLibraryJson(pretty: true);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Export .excalidrawlib'),
+        content: SizedBox(
+          width: 420,
+          child: SelectableText(
+            jsonText,
+            maxLines: 14,
+            style: const TextStyle(fontFamily: 'monospace', fontSize: 11),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () async {
+              await Clipboard.setData(ClipboardData(text: jsonText));
+              if (ctx.mounted) {
+                Navigator.of(ctx).pop();
+              }
+            },
+            child: const Text('Salin JSON'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Tutup'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final activeCount = _controller.scene.elements
@@ -392,6 +471,17 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
             tooltip: 'Redo',
             icon: const Icon(Icons.redo),
             onPressed: _controller.canRedo ? _controller.redo : null,
+          ),
+          IconButton(
+            tooltip: _showLibraryPanel ? 'Tutup Library' : 'Buka Library',
+            icon: Icon(
+              _showLibraryPanel
+                  ? Icons.collections_bookmark
+                  : Icons.collections_bookmark_outlined,
+            ),
+            onPressed: () {
+              setState(() => _showLibraryPanel = !_showLibraryPanel);
+            },
           ),
           IconButton(
             tooltip: _controller.appState.gridModeEnabled
@@ -963,6 +1053,17 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
                 ),
               ),
             ),
+          if (_showLibraryPanel)
+            Positioned(
+              top: 68,
+              right: 12,
+              child: MiDrawLibraryPanel(
+                controller: _controller,
+                onClose: () => setState(() => _showLibraryPanel = false),
+                onImportPressed: _showImportLibraryDialog,
+                onExportPressed: _showExportLibraryDialog,
+              ),
+            ),
           Positioned(
             left: 12,
             right: 12,
@@ -1040,6 +1141,68 @@ class _ToolButton extends StatelessWidget {
     onPressed: onPressed,
   );
 }
+
+ExcalidrawLibrary _buildSampleLibrary() => ExcalidrawLibrary(
+  libraryItems: <ExcalidrawLibraryItem>[
+    ExcalidrawLibraryItem(
+      id: 'sample-badge',
+      name: 'Badge Icon',
+      status: LibraryItemStatus.published,
+      created: 1700000000000,
+      elements: SceneRestore.restoreElements(<Object?>[
+        <String, Object?>{
+          'id': 'sb-rect',
+          'type': 'rectangle',
+          'x': 0,
+          'y': 0,
+          'width': 60,
+          'height': 36,
+          'strokeColor': '#c92a2a',
+          'backgroundColor': '#e64980',
+          'fillStyle': 'hachure',
+          'strokeWidth': 2,
+          'groupIds': <String>['sb-g1'],
+          'seed': 141649,
+        },
+        <String, Object?>{
+          'id': 'sb-dot',
+          'type': 'ellipse',
+          'x': 18,
+          'y': 6,
+          'width': 24,
+          'height': 24,
+          'strokeColor': '#ffffff',
+          'backgroundColor': '#ffffff',
+          'fillStyle': 'solid',
+          'strokeWidth': 2,
+          'groupIds': <String>['sb-g1'],
+          'seed': 141786,
+        },
+      ]),
+    ),
+    ExcalidrawLibraryItem(
+      id: 'sample-decision',
+      name: 'Decision Box',
+      status: LibraryItemStatus.published,
+      created: 1700000000001,
+      elements: SceneRestore.restoreElements(<Object?>[
+        <String, Object?>{
+          'id': 'sd-dia',
+          'type': 'diamond',
+          'x': 0,
+          'y': 0,
+          'width': 96,
+          'height': 64,
+          'strokeColor': '#1971c2',
+          'backgroundColor': '#a5d8ff',
+          'fillStyle': 'solid',
+          'strokeWidth': 2,
+          'seed': 202601,
+        },
+      ]),
+    ),
+  ],
+);
 
 Scene _buildShowcaseScene() => Scene(
   appState: AppState(gridModeEnabled: true),

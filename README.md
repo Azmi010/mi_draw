@@ -8,10 +8,11 @@ format (`.excalidraw` v2), written in pure Dart and rendered with
 > with the Excalidraw format. It is **not** affiliated with, endorsed by, or
 > sponsored by Excalidraw.
 
-> **Status:** **v0.1 (Core & Viewer)** — read/write `.excalidraw` v2 (with
-> legacy v1→v2 restoration), deterministic rough & freehand geometry,
-> interactive `MiDrawViewer` (pan, zoom, fit-to-content), `MiDrawController`,
-> and PNG/SVG export.
+> **Status:** **v0.3 (Advanced Editor)** — read/write `.excalidraw` v2 &
+> `.excalidrawlib` (v1→v2 migration), deterministic rough & freehand geometry,
+> interactive editor with bound/elbow arrows, container labels, groups, frames,
+> fractional z-order, snapping, eraser, image crop, library panel, and PNG/SVG
+> export.
 
 ## Quick Start
 
@@ -100,8 +101,8 @@ MiDrawCanvas(
   viewport culling, `MiDrawViewer`, `MiDrawController`, and PNG/SVG export.
 - `lib/src/editor/`: Interactive editor (`MiDrawCanvas`, `MiDrawConfig`,
   `MiDrawTheme`, `MiDrawMobileToolbar`, `MiDrawStylePanel`, `MiDrawColorPanel`,
-  `MiDrawTextPanel`, `MiDrawZoomControls`, `MiDrawTextOverlay`, and explicit
-  gesture arena).
+  `MiDrawTextPanel`, `MiDrawLibraryPanel`, `MiDrawZoomControls`,
+  `MiDrawTextOverlay`, `ElbowSegmentEditor`, and explicit gesture arena).
 
 ### Desktop Keyboard Shortcuts
 
@@ -119,7 +120,7 @@ MiDrawCanvas(
   server headers (optional `COOP`/`COEP` enables multi-threaded SkWasm).
 - **Desktop (`macOS`, `Windows`, `Linux`):** Best-effort support.
 
-## Format Compatibility & Known Limitations (v0.2)
+## Format Compatibility & Known Limitations (v0.3)
 
 - **Reference schema:** `@excalidraw/excalidraw@0.18.1` (`version: 2`,
   `VERSIONS.excalidraw = 2`). Unknown properties and unsupported element types
@@ -139,10 +140,9 @@ MiDrawCanvas(
     tight box clipping so fallback fonts wider than `Excalifont` do not wrap or
     clip unexpectedly.
 - **Deferred to later milestones:**
-  - Arrow binding, elbow routing, container text labels, groups, frames
-    clipping UI, snapping, eraser, and `.excalidrawlib` (v0.3).
   - Real-time sync (`onChange` deltas, `applyRemoteChanges`, `reconcile`) and
     remote participant cursors (v0.4).
+  - Embedded scene data inside PNG/SVG exports (v1.0).
   - Linear element `getElementBounds` currently uses `points` directly rather
     than Rough.js curve/arrowhead ops.
 

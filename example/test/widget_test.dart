@@ -88,7 +88,9 @@ void main() {
     await tester.pumpWidget(const MyApp());
 
     // Open Flowchart sample
-    await tester.tap(find.byIcon(Icons.folder_open));
+    await tester.tap(find.byTooltip('Menu lainnya'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Buka .excalidraw'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Flowchart'));
     await tester.pumpAndSettle();

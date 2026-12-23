@@ -1,3 +1,22 @@
+## 0.3.0
+
+* **Arrows, Bindings & Container Labels (v0.3):**
+  * Arrow binding model, focus point & gap calculation, target element detection, and automatic arrow tracking on move/resize (`T3.01`–`T3.02`).
+  * Sharp, round, and elbow arrow routing including fixed segments and manual segment editing (`T3.03`–`T3.05`).
+  * Bound text labels on shapes and arrows (`containerId`) that follow their container and can be edited inline (`T3.06`).
+* **Structure, Alignment & Snapping:**
+  * Grouping, ungrouping, nested selection, and group-aware transforms (`T3.07`).
+  * Fractional-index z-order actions (`bringToFront`, `bringForward`, `sendBackward`, `sendToBack`) preserved on round-trip (`T3.08`).
+  * Frames with creation, renaming, membership, and clipping (`T3.09`).
+  * Element locking and `link` support (`T3.10`), plus `align` and `distribute` helpers (`T3.11`).
+  * Object snapping with visual snap guides (`T3.12`) and grid snapping (`T3.13`).
+* **Tools & Library (`.excalidrawlib`):**
+  * Eraser tool (`T3.14`) and interactive image cropping (`T3.15`).
+  * Pure-Dart `.excalidrawlib` parser/serializer (`ExcalidrawLibrary`, `ExcalidrawLibraryItem`, `LibraryItemStatus`) with legacy v1 → v2 migration and opaque preservation of unknown fields/element types (`T3.16`).
+  * `MiDrawLibraryPanel` with live hand-drawn `ScenePainter` thumbnails, tap-to-insert (reusing clipboard ID/group/binding remapping), add-selection-to-library, remove, and import/export callbacks (`T3.17`).
+* **Verification:**
+  * Golden geometry tests verifying arrow drawables (including elbow arrows), frame bounds/membership, and group common bounds against the `@excalidraw/excalidraw@0.18.1` oracle (`T3.18`).
+
 ## 0.2.0
 
 * **Interactive Editor & Gesture Arena (v0.2):**

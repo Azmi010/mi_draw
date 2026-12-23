@@ -5,6 +5,7 @@ export 'cubic_bezier.dart';
 export 'element_bounds.dart';
 export 'element_resize.dart';
 export 'element_rotate.dart';
+export 'image_crop.dart';
 export 'line_segment.dart';
 export 'snapping.dart';
 export 'viewport.dart';

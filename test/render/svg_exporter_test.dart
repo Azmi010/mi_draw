@@ -114,8 +114,8 @@ void main() {
 
       final svg = exportSceneToSvg(scene);
       expect(svg, contains('<symbol id="image-file-1">'));
-      expect(svg, contains('<mask id="mask-image-crop-img-1"'));
-      expect(svg, contains('mask="url(#mask-image-crop-img-1)"'));
+      expect(svg, contains('<clipPath id="clip-image-crop-img-1">'));
+      expect(svg, contains('clip-path="url(#clip-image-crop-img-1)"'));
       expect(svg, contains('<use href="#image-file-1"'));
     });
 

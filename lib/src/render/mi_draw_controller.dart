@@ -11,6 +11,7 @@ import '../core/geometry/bounds.dart';
 import '../core/geometry/element_bounds.dart';
 import '../core/geometry/element_resize.dart';
 import '../core/geometry/element_rotate.dart';
+import '../core/geometry/image_crop.dart';
 import '../core/geometry/viewport.dart';
 import '../core/group/groups.dart';
 import '../core/history/history.dart';
@@ -1724,6 +1725,72 @@ class MiDrawController extends ChangeNotifier {
       throw ArgumentError.value(gridSize, 'gridSize', 'Must be positive.');
     }
     updateAppState((current) => current.copyWith(gridSize: gridSize));
+  }
+
+  /// Whether the selection is a single unlocked [ExcalidrawImageElement].
+  bool get canCropSelectedImage {
+    if (viewModeEnabled || selectedElements.length != 1) {
+      return false;
+    }
+    final element = selectedElements.single;
+    return element is ExcalidrawImageElement && !element.locked;
+  }
+
+  /// Applies [crop] to the image element with [elementId], keeping the
+  /// remaining visible pixels anchored in scene space.
+  ///
+  /// Returns the updated element, or `null` if [viewModeEnabled] is `true` or
+  /// the target element is missing, deleted, locked, or not an image.
+  ExcalidrawImageElement? cropImage(
+    String elementId,
+    ImageCrop crop, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (viewModeEnabled) {
+      return null;
+    }
+    final target = getElementById(elementId);
+    if (target is! ExcalidrawImageElement || target.locked) {
+      return null;
+    }
+    final cropped = applyImageCrop(target, crop: crop);
+    if (cropped == target) {
+      return target;
+    }
+    final updated = updateElements(
+      <String>[elementId],
+      (_) => cropped,
+      captureUpdate: captureUpdate,
+    );
+    return updated.isEmpty ? null : updated.single as ExcalidrawImageElement;
+  }
+
+  /// Clears any crop on the image element with [elementId] and restores its
+  /// full natural aspect dimensions in scene space.
+  ///
+  /// Returns the updated element, or `null` if [viewModeEnabled] is `true` or
+  /// the target element is missing, deleted, locked, or not an image.
+  ExcalidrawImageElement? resetImageCropFor(
+    String elementId, {
+    CaptureUpdateAction captureUpdate = CaptureUpdateAction.immediately,
+  }) {
+    if (viewModeEnabled) {
+      return null;
+    }
+    final target = getElementById(elementId);
+    if (target is! ExcalidrawImageElement || target.locked) {
+      return null;
+    }
+    final restored = resetImageCrop(target);
+    if (restored == target) {
+      return target;
+    }
+    final updated = updateElements(
+      <String>[elementId],
+      (_) => restored,
+      captureUpdate: captureUpdate,
+    );
+    return updated.isEmpty ? null : updated.single as ExcalidrawImageElement;
   }
 
   /// Returns the element with [elementId], or `null` if not found.

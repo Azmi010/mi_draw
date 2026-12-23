@@ -17,6 +17,7 @@ const List<MiDrawTool> defaultMobileToolbarTools = <MiDrawTool>[
   MiDrawTool.freedraw,
   MiDrawTool.text,
   MiDrawTool.image,
+  MiDrawTool.eraser,
 ];
 
 /// Compact, bottom-friendly, one-handed toolbar for [MiDrawController].

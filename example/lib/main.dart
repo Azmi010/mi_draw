@@ -601,6 +601,13 @@ class _ViewerDemoPageState extends State<ViewerDemoPage> {
                           onPressed: () =>
                               _controller.setTool(MiDrawTool.image),
                         ),
+                        _ToolButton(
+                          tooltip: 'Eraser',
+                          icon: Icons.cleaning_services_outlined,
+                          selected: _controller.activeTool == MiDrawTool.eraser,
+                          onPressed: () =>
+                              _controller.setTool(MiDrawTool.eraser),
+                        ),
                         const SizedBox(width: 4),
                         IconButton(
                           tooltip: _controller.isToolLocked

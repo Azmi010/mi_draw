@@ -355,20 +355,53 @@ void _writeImageElement(
   final h = _fmt(element.height);
   final opacityStr = _fmt(element.opacity / 100);
 
-  String? maskAttr;
-  if (element.crop != null) {
-    final maskId = 'mask-image-crop-${_sanitizeId(element.id)}';
+  final flipX = element.scale.isNotEmpty && element.scale[0] < 0;
+  final flipY = element.scale.length > 1 && element.scale[1] < 0;
+  final flipTransform = (flipX || flipY)
+      ? ' translate(${flipX ? w : '0'} ${flipY ? h : '0'}) '
+            'scale(${flipX ? '-1' : '1'} ${flipY ? '-1' : '1'})'
+      : '';
+
+  final crop = element.crop;
+  final hasValidCrop =
+      crop != null &&
+      crop.naturalWidth > 0 &&
+      crop.naturalHeight > 0 &&
+      crop.width > 0 &&
+      crop.height > 0 &&
+      crop.x.isFinite &&
+      crop.y.isFinite &&
+      crop.width.isFinite &&
+      crop.height.isFinite &&
+      crop.naturalWidth.isFinite &&
+      crop.naturalHeight.isFinite;
+
+  if (hasValidCrop) {
+    final clipId = 'clip-image-crop-${_sanitizeId(element.id)}';
     defs.write(
-      '<mask id="$maskId" fill="#fff">'
+      '<clipPath id="$clipId">'
       '<rect x="0" y="0" width="$w" height="$h"/>'
-      '</mask>',
+      '</clipPath>',
     );
-    maskAttr = ' mask="url(#$maskId)"';
+    final sx = element.width / crop.width;
+    final sy = element.height / crop.height;
+    final fullW = _fmt(crop.naturalWidth * sx);
+    final fullH = _fmt(crop.naturalHeight * sy);
+    final imgX = _fmt(-crop.x * sx);
+    final imgY = _fmt(-crop.y * sy);
+    body.write(
+      '<g transform="translate($tx $ty) rotate($angleDeg $cx $cy)$flipTransform" '
+      'data-id="${_escapeAttr(element.id)}">'
+      '<g clip-path="url(#$clipId)">'
+      '<use href="#$symbolId" x="$imgX" y="$imgY" '
+      'width="$fullW" height="$fullH" opacity="$opacityStr"/>'
+      '</g></g>',
+    );
+    return;
   }
 
   body.write(
-    '<g${maskAttr ?? ''} '
-    'transform="translate($tx $ty) rotate($angleDeg $cx $cy)" '
+    '<g transform="translate($tx $ty) rotate($angleDeg $cx $cy)$flipTransform" '
     'data-id="${_escapeAttr(element.id)}">'
     '<use href="#$symbolId" width="$w" height="$h" opacity="$opacityStr"/>'
     '</g>',

@@ -17,6 +17,7 @@ import '../core/history/history.dart';
 import '../core/hit_test/hit_test.dart';
 import '../core/model/editor_state.dart';
 import '../core/model/element_enums.dart';
+import '../core/model/element_value_objects.dart';
 import '../core/model/excalidraw_element.dart';
 import '../core/model/freedraw_drawing.dart';
 import '../core/model/linear_drawing.dart';
@@ -144,6 +145,10 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   List<ExcalidrawElement>? _rotateInitialElements;
   bool _didRotateElements = false;
   List<SnapGuide> _snapGuides = const <SnapGuide>[];
+  bool _isErasing = false;
+  final List<Point2D> _eraserTrail = <Point2D>[];
+  final Set<String> _pendingEraseIds = <String>{};
+  static const int _maxEraserTrailPoints = 24;
   TransformHandleType? _hoveredHandle;
   double _hoveredSelectionAngle = 0;
   final GlobalKey<MiDrawTextOverlayState> _textOverlayKey =
@@ -391,9 +396,72 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       _startOrCreateTextEditing(scenePt);
     } else if (tool == MiDrawTool.image) {
       pickAndInsertImage(centerAt: scenePt);
+    } else if (tool == MiDrawTool.eraser) {
+      _handleEraserStart(scenePt, sample.kind);
     } else if (tool == MiDrawTool.selection) {
       _handleSelectionStart(scenePt, sample.kind);
     }
+  }
+
+  void _handleEraserStart(Point2D scenePt, PointerDeviceKind kind) {
+    _isErasing = true;
+    _eraserTrail.clear();
+    _pendingEraseIds.clear();
+    _addEraserSample(scenePt, isTouch: kind == PointerDeviceKind.touch);
+    setState(() {});
+  }
+
+  void _addEraserSample(Point2D scenePt, {required bool isTouch}) {
+    final zoom = widget.controller.viewport.zoom;
+    final safeZoom = zoom > 0 && zoom.isFinite ? zoom : 1.0;
+    final threshold = isTouch ? 18.0 : defaultHitTestThreshold;
+
+    final pointsToTest = <Point2D>[];
+    if (_eraserTrail.isNotEmpty) {
+      final prev = _eraserTrail.last;
+      final dx = scenePt.x - prev.x;
+      final dy = scenePt.y - prev.y;
+      final dist = math.sqrt(dx * dx + dy * dy);
+      final step = 8.0 / safeZoom;
+      if (dist > step) {
+        final steps = math.min((dist / step).ceil(), 24);
+        for (var i = 1; i < steps; i++) {
+          final t = i / steps;
+          pointsToTest.add(Point2D(prev.x + dx * t, prev.y + dy * t));
+        }
+      }
+    }
+    pointsToTest.add(scenePt);
+
+    _eraserTrail.add(scenePt);
+    if (_eraserTrail.length > _maxEraserTrailPoints) {
+      _eraserTrail.removeRange(0, _eraserTrail.length - _maxEraserTrailPoints);
+    }
+
+    final activeElements = widget.controller.scene.activeElements;
+    for (final pt in pointsToTest) {
+      final hit = hitTestElements(
+        activeElements,
+        pt,
+        threshold: threshold,
+        zoom: safeZoom,
+      );
+      if (hit == null || hit.locked || _pendingEraseIds.contains(hit.id)) {
+        continue;
+      }
+      _pendingEraseIds.add(hit.id);
+      for (final bound in hit.boundElements ?? const <BoundElement>[]) {
+        if (bound.type == 'text') {
+          _pendingEraseIds.add(bound.id);
+        }
+      }
+    }
+  }
+
+  void _clearEraserState() {
+    _isErasing = false;
+    _eraserTrail.clear();
+    _pendingEraseIds.clear();
   }
 
   void _handleSelectionStart(Point2D scenePt, PointerDeviceKind kind) {
@@ -802,6 +870,12 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
           ..updateBoundArrowsFor(snapshots.keys);
         _didMoveElements = true;
       }
+    } else if (tool == MiDrawTool.eraser && _isErasing) {
+      _addEraserSample(
+        scenePt,
+        isTouch: sample.kind == PointerDeviceKind.touch,
+      );
+      setState(() {});
     }
   }
 
@@ -941,6 +1015,12 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         widget.controller.commitHistory();
       }
       _resetSelectionGestureState();
+    } else if (tool == MiDrawTool.eraser && _isErasing) {
+      final toDelete = Set<String>.from(_pendingEraseIds);
+      setState(_clearEraserState);
+      if (toDelete.isNotEmpty) {
+        widget.controller.deleteElements(toDelete);
+      }
     }
   }
 
@@ -1011,6 +1091,8 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
           ..updateBoundArrowsFor(snapshots.keys);
       }
       _resetSelectionGestureState();
+    } else if (_isErasing) {
+      setState(_clearEraserState);
     }
   }
 
@@ -1766,6 +1848,9 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
         tool == MiDrawTool.freedraw) {
       return SystemMouseCursors.precise;
     }
+    if (tool == MiDrawTool.eraser) {
+      return SystemMouseCursors.cell;
+    }
     if (tool == MiDrawTool.selection) {
       if (_hoveredHandle == TransformHandleType.rotation) {
         return SystemMouseCursors.grab;
@@ -1903,6 +1988,22 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                             committedVertexCount: _linearSession.isMultiPoint
                                 ? _linearSession.committedPointCount
                                 : 0,
+                          ),
+                        ),
+                      if (_isErasing &&
+                          (_eraserTrail.isNotEmpty ||
+                              _pendingEraseIds.isNotEmpty))
+                        CustomPaint(
+                          size: Size(width, height),
+                          painter: _EraserOverlayPainter(
+                            trail: List<Point2D>.unmodifiable(_eraserTrail),
+                            pendingElements: widget
+                                .controller
+                                .scene
+                                .activeElements
+                                .where((e) => _pendingEraseIds.contains(e.id))
+                                .toList(growable: false),
+                            viewport: widget.controller.viewport,
                           ),
                         ),
                     ],
@@ -2558,4 +2659,91 @@ class _SelectionOverlayPainter extends CustomPainter {
     }
     return false;
   }
+}
+
+class _EraserOverlayPainter extends CustomPainter {
+  _EraserOverlayPainter({
+    required this.trail,
+    required this.pendingElements,
+    required this.viewport,
+  });
+
+  final List<Point2D> trail;
+  final List<ExcalidrawElement> pendingElements;
+  final SceneViewport viewport;
+
+  static const Color _eraseHighlightColor = Color(0xffe03131);
+  static const Color _trailColor = Color(0x66868e96);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (trail.isEmpty && pendingElements.isEmpty) {
+      return;
+    }
+    final zoom = viewport.zoom > 0 ? viewport.zoom : 1.0;
+    canvas
+      ..save()
+      ..scale(zoom)
+      ..translate(viewport.scrollX, viewport.scrollY);
+
+    if (pendingElements.isNotEmpty) {
+      final pad = 4.0 / zoom;
+      final fillPaint = Paint()
+        ..color = _eraseHighlightColor.withValues(alpha: 0.14)
+        ..style = PaintingStyle.fill;
+      final strokePaint = Paint()
+        ..color = _eraseHighlightColor.withValues(alpha: 0.55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.5 / zoom;
+      for (final element in pendingElements) {
+        final bounds = getElementBounds(element).expand(pad);
+        final rect = Rect.fromLTRB(
+          bounds.minX,
+          bounds.minY,
+          bounds.maxX,
+          bounds.maxY,
+        );
+        final rrect = RRect.fromRectAndRadius(rect, Radius.circular(4 / zoom));
+        canvas
+          ..drawRRect(rrect, fillPaint)
+          ..drawRRect(rrect, strokePaint);
+      }
+    }
+
+    if (trail.length >= 2) {
+      for (var i = 1; i < trail.length; i++) {
+        final progress = i / (trail.length - 1);
+        final paint = Paint()
+          ..color = _trailColor.withValues(alpha: 0.12 + 0.35 * progress)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = (2.0 + 10.0 * progress) / zoom
+          ..strokeCap = StrokeCap.round;
+        canvas.drawLine(
+          Offset(trail[i - 1].x, trail[i - 1].y),
+          Offset(trail[i].x, trail[i].y),
+          paint,
+        );
+      }
+    } else if (trail.length == 1) {
+      final dotPaint = Paint()
+        ..color = _trailColor
+        ..style = PaintingStyle.fill;
+      canvas.drawCircle(
+        Offset(trail.first.x, trail.first.y),
+        6.0 / zoom,
+        dotPaint,
+      );
+    }
+
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(_EraserOverlayPainter oldDelegate) =>
+      viewport != oldDelegate.viewport ||
+      trail.length != oldDelegate.trail.length ||
+      pendingElements.length != oldDelegate.pendingElements.length ||
+      (trail.isNotEmpty &&
+          oldDelegate.trail.isNotEmpty &&
+          trail.last != oldDelegate.trail.last);
 }

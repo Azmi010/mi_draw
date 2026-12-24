@@ -33,6 +33,7 @@ import '../core/model/special_elements.dart';
 import '../core/serialization/clipboard_codec.dart';
 import '../core/serialization/library_codec.dart';
 import '../core/serialization/scene_restore.dart';
+import '../core/sync/sync.dart';
 import '../core/z_order/z_order.dart';
 import 'excalidraw_font.dart';
 import 'image_painter.dart';
@@ -100,6 +101,9 @@ class MiDrawController extends ChangeNotifier {
   /// Creates a [MiDrawController] with an optional [initialScene],
   /// [initialViewport], [initialEditorState], and optional [random] / [clock]
   /// overrides for deterministic testing.
+  ///
+  /// Supply [onChange] (or call [addChangeListener]) to receive versioned
+  /// [MiDrawChange] sync deltas throttled by [onChangeThrottle].
   MiDrawController({
     Scene? initialScene,
     SceneViewport? initialViewport,
@@ -108,6 +112,9 @@ class MiDrawController extends ChangeNotifier {
     ShapeCache? shapeCache,
     math.Random? random,
     int Function()? clock,
+    MiDrawChangeCallback? onChange,
+    Duration onChangeThrottle = Duration.zero,
+    bool includeSnapshotInChanges = false,
   }) : _scene = initialScene ?? Scene(),
        _editorState = initialEditorState ?? EditorState(),
        imageCache = imageCache ?? DecodedImageCache(),
@@ -115,12 +122,21 @@ class MiDrawController extends ChangeNotifier {
        // ignore: prefer_initializing_formals
        _random = random,
        // ignore: prefer_initializing_formals
-       _clock = clock {
+       _clock = clock,
+       // ignore: prefer_initializing_formals
+       _onChange = onChange {
     viewportController = MiDrawViewerController(
       initialViewport:
           initialViewport ?? SceneViewport.fromAppState(_scene.appState),
     );
+    _changeThrottler = MiDrawChangeThrottler(
+      onEmit: _dispatchChange,
+      throttle: onChangeThrottle,
+      includeSnapshot: includeSnapshotInChanges,
+      clock: _clock,
+    );
     _store.updateSnapshot(_scene.elements, _currentObservedAppState());
+    _resetSyncBaseline();
     _store.addListener((increment) {
       _history.record(increment.elementsChange, increment.appStateChange);
     });
@@ -134,6 +150,223 @@ class MiDrawController extends ChangeNotifier {
   final int Function()? _clock;
   final Store _store = Store();
   late final History _history = History(random: _random, now: _clock);
+  final MiDrawChangeCallback? _onChange;
+  final List<MiDrawChangeCallback> _changeListeners = <MiDrawChangeCallback>[];
+  late final MiDrawChangeThrottler _changeThrottler;
+  Map<String, ExcalidrawElement> _lastSyncedElements =
+      const <String, ExcalidrawElement>{};
+  Map<String, BinaryFileData> _lastSyncedFiles =
+      const <String, BinaryFileData>{};
+  int _deferredSyncDepth = 0;
+  final Set<String> _activeLocalEditIds = <String>{};
+
+  /// Element IDs currently undergoing an in-progress local edit (text editing
+  /// or registered via [beginLocalEdit]).
+  Set<String> get activeLocalEditIds {
+    final editingId = _editorState.editingElementId;
+    if (editingId == null && _activeLocalEditIds.isEmpty) {
+      return const <String>{};
+    }
+    return Set<String>.unmodifiable(<String>{
+      ..._activeLocalEditIds,
+      ?editingId,
+    });
+  }
+
+  /// Marks [elementIds] as actively edited locally so [applyRemoteElements] /
+  /// [applyRemoteChange] defer overwriting them until [endLocalEdit] is called.
+  void beginLocalEdit(Iterable<String> elementIds) {
+    _activeLocalEditIds.addAll(elementIds);
+  }
+
+  /// Releases local edit protection for [elementIds], or all registered IDs
+  /// when [elementIds] is omitted.
+  void endLocalEdit([Iterable<String>? elementIds]) {
+    if (elementIds == null) {
+      _activeLocalEditIds.clear();
+    } else {
+      _activeLocalEditIds.removeAll(elementIds);
+    }
+  }
+
+  /// Applies a remote [MiDrawChange] envelope using Excalidraw reconciliation
+  /// rules while protecting in-progress local edits.
+  ///
+  /// Returns `true` if the scene or files changed.
+  bool applyRemoteChange(
+    MiDrawChange change, {
+    Set<String> activeLocalElementIds = const <String>{},
+  }) => applyRemoteElements(
+    <ExcalidrawElement>[for (final delta in change.deltas) delta.element],
+    files: change.files,
+    activeLocalElementIds: activeLocalElementIds,
+  );
+
+  /// Reconciles [remoteElements] (and optional [files]) into the current scene
+  /// without pushing to undo history and without echoing back via `onChange`.
+  ///
+  /// In-progress local edits are protected automatically via:
+  /// - [editingElementId] (inline text editing),
+  /// - IDs registered with [beginLocalEdit],
+  /// - uncommitted local mutations (`CaptureUpdateAction.eventually`) whose
+  ///   version exceeds [Store.snapshot], and
+  /// - any explicit [activeLocalElementIds] passed by the caller.
+  ///
+  /// Returns `true` if the scene or files changed.
+  bool applyRemoteElements(
+    List<ExcalidrawElement> remoteElements, {
+    Map<String, BinaryFileData>? files,
+    Set<String> activeLocalElementIds = const <String>{},
+  }) {
+    final prevElements = _scene.elements;
+    final prevById = <String, ExcalidrawElement>{
+      for (final element in prevElements) element.id: element,
+    };
+
+    final protectedIds = <String>{
+      ..._activeLocalEditIds,
+      ...activeLocalElementIds,
+    };
+    final editingId = _editorState.editingElementId;
+    if (editingId != null) {
+      protectedIds.add(editingId);
+    }
+    for (final entry in prevById.entries) {
+      final snapEl = _store.snapshot.elements[entry.key];
+      if (snapEl == null || snapEl.version < entry.value.version) {
+        protectedIds.add(entry.key);
+      }
+    }
+
+    final reconciled = reconcileElements(
+      prevElements,
+      remoteElements,
+      activeLocalElementIds: protectedIds,
+    );
+
+    final nextById = <String, ExcalidrawElement>{
+      for (final element in reconciled) element.id: element,
+    };
+
+    var elementsChanged = reconciled.length != prevElements.length;
+    if (!elementsChanged) {
+      for (var i = 0; i < reconciled.length; i++) {
+        final prev = prevElements[i];
+        final next = reconciled[i];
+        if (prev.id != next.id ||
+            prev.version != next.version ||
+            prev.versionNonce != next.versionNonce ||
+            prev.isDeleted != next.isDeleted ||
+            prev.index != next.index) {
+          elementsChanged = true;
+          break;
+        }
+      }
+    }
+
+    var filesChanged = false;
+    var nextFiles = _scene.files;
+    if (files != null && files.isNotEmpty) {
+      final mergedFiles = Map<String, BinaryFileData>.from(
+        _scene.files.entries,
+      );
+      for (final entry in files.entries) {
+        final existing = mergedFiles[entry.key];
+        if (existing != entry.value) {
+          mergedFiles[entry.key] = entry.value;
+          filesChanged = true;
+        }
+      }
+      if (filesChanged) {
+        nextFiles = BinaryFiles(mergedFiles);
+      }
+    }
+
+    if (!elementsChanged && !filesChanged) {
+      return false;
+    }
+
+    for (final element in reconciled) {
+      final prev = prevById[element.id];
+      if (prev == null ||
+          prev.versionNonce != element.versionNonce ||
+          prev.isDeleted != element.isDeleted ||
+          prev.index != element.index) {
+        shapeCache.invalidateElement(element.id);
+      }
+    }
+    for (final prevId in prevById.keys) {
+      if (!nextById.containsKey(prevId)) {
+        shapeCache.invalidateElement(prevId);
+      }
+    }
+
+    _scene = _scene.copyWith(elements: reconciled, files: nextFiles);
+
+    final activeIds = <String>{
+      for (final element in reconciled)
+        if (!element.isDeleted) element.id,
+    };
+    final nextSelected = _editorState.selectedElementIds
+        .where(activeIds.contains)
+        .toSet();
+    final nextEditingGroupId =
+        _editorState.editingGroupId != null &&
+            groupExistsInElements(reconciled, _editorState.editingGroupId!)
+        ? _editorState.editingGroupId
+        : null;
+    if (!_setEquals(nextSelected, _editorState.selectedElementIds) ||
+        nextEditingGroupId != _editorState.editingGroupId) {
+      _editorState = _editorState.copyWith(
+        selectedElementIds: nextSelected,
+        selectedGroupIds: computeSelectedGroupIds(
+          reconciled,
+          nextSelected,
+          editingGroupId: nextEditingGroupId,
+        ),
+        editingGroupId: nextEditingGroupId,
+      );
+    }
+
+    final filteredSnapshotElements = _store.filterUncomittedElements(
+      prevById,
+      nextById,
+    );
+    _store.updateSnapshot(
+      filteredSnapshotElements.values,
+      _currentObservedAppState(),
+    );
+    _resetSyncBaseline();
+    notifyListeners();
+    return true;
+  }
+
+  /// Minimum interval between uncommitted [MiDrawChange] emissions.
+  Duration get onChangeThrottle => _changeThrottler.throttle;
+  set onChangeThrottle(Duration value) {
+    _changeThrottler.throttle = value;
+  }
+
+  /// Whether emitted [MiDrawChange] envelopes include `snapshotElements`.
+  bool get includeSnapshotInChanges => _changeThrottler.includeSnapshot;
+  set includeSnapshotInChanges(bool value) {
+    _changeThrottler.includeSnapshot = value;
+  }
+
+  /// Registers a listener invoked whenever a [MiDrawChange] delta is emitted.
+  void addChangeListener(MiDrawChangeCallback listener) {
+    _changeListeners.add(listener);
+  }
+
+  /// Removes a previously registered [MiDrawChangeCallback] listener.
+  void removeChangeListener(MiDrawChangeCallback listener) {
+    _changeListeners.remove(listener);
+  }
+
+  /// Immediately emits any buffered throttled [MiDrawChange] deltas.
+  void flushChanges() {
+    _changeThrottler.flush();
+  }
 
   /// Controller managing the viewer's pan, zoom, and fit-to-content state.
   late final MiDrawViewerController viewportController;
@@ -253,12 +486,14 @@ class MiDrawController extends ChangeNotifier {
   /// single undoable history entry.
   void commitHistory() {
     _store.captureIncrement(_scene.elements, _currentObservedAppState());
+    _emitSyncDelta(source: MiDrawChangeSource.local, isCommitted: true);
   }
 
   /// Clears all undo and redo history and re-synchronizes the store snapshot.
   void clearHistory() {
     _history.clear();
     _store.updateSnapshot(_scene.elements, _currentObservedAppState());
+    _resetSyncBaseline(resetThrottler: true);
   }
 
   /// Undoes the most recent visible change.
@@ -338,6 +573,7 @@ class MiDrawController extends ChangeNotifier {
       editingElementId: null,
     );
     _store.updateSnapshot(_scene.elements, result.appState);
+    _emitSyncDelta(source: MiDrawChangeSource.history, isCommitted: true);
     notifyListeners();
   }
 
@@ -357,6 +593,7 @@ class MiDrawController extends ChangeNotifier {
     );
     _history.clear();
     _store.updateSnapshot(_scene.elements, _currentObservedAppState());
+    _resetSyncBaseline(resetThrottler: true);
     if (syncViewport) {
       final current = viewportController.viewport;
       viewportController.setViewport(
@@ -2008,23 +2245,25 @@ class MiDrawController extends ChangeNotifier {
         }
       }
     }
-    final moved = updateElements(
-      targetIds,
-      (element) => element.locked || element.isDeleted
-          ? element
-          : translateElement(element, dx: dx, dy: dy),
-      bumpVersion: bumpVersion,
-      captureUpdate: CaptureUpdateAction.eventually,
-    );
-    if (moved.isNotEmpty) {
-      _syncBoundArrowsAfterTransform(
+    return _withDeferredSync(() {
+      final moved = updateElements(
         targetIds,
+        (element) => element.locked || element.isDeleted
+            ? element
+            : translateElement(element, dx: dx, dy: dy),
         bumpVersion: bumpVersion,
         captureUpdate: CaptureUpdateAction.eventually,
       );
-      _captureHistory(captureUpdate);
-    }
-    return moved;
+      if (moved.isNotEmpty) {
+        _syncBoundArrowsAfterTransform(
+          targetIds,
+          bumpVersion: bumpVersion,
+          captureUpdate: CaptureUpdateAction.eventually,
+        );
+        _captureHistory(captureUpdate);
+      }
+      return moved;
+    });
   }
 
   /// Translates all unlocked [selectedElements] by ([dx], [dy]) in scene
@@ -2088,21 +2327,23 @@ class MiDrawController extends ChangeNotifier {
     if (deltas.isEmpty) {
       return const <String>{};
     }
-    final moved = updateElements(deltas.keys, (element) {
-      final delta = deltas[element.id];
-      if (delta == null || element.locked || element.isDeleted) {
-        return element;
+    return _withDeferredSync(() {
+      final moved = updateElements(deltas.keys, (element) {
+        final delta = deltas[element.id];
+        if (delta == null || element.locked || element.isDeleted) {
+          return element;
+        }
+        return translateElement(element, dx: delta.$1, dy: delta.$2);
+      }, captureUpdate: CaptureUpdateAction.eventually);
+      if (moved.isNotEmpty) {
+        _syncBoundArrowsAfterTransform(
+          deltas.keys,
+          captureUpdate: CaptureUpdateAction.eventually,
+        );
+        _captureHistory(captureUpdate);
       }
-      return translateElement(element, dx: delta.$1, dy: delta.$2);
-    }, captureUpdate: CaptureUpdateAction.eventually);
-    if (moved.isNotEmpty) {
-      _syncBoundArrowsAfterTransform(
-        deltas.keys,
-        captureUpdate: CaptureUpdateAction.eventually,
-      );
-      _captureHistory(captureUpdate);
-    }
-    return deltas.keys.toSet();
+      return deltas.keys.toSet();
+    });
   }
 
   /// Resizes all unlocked [selectedElements] by dragging [handle] from
@@ -2135,22 +2376,24 @@ class MiDrawController extends ChangeNotifier {
     final byId = <String, ExcalidrawElement>{
       for (final element in resized) element.id: element,
     };
-    final updated = updateElements(
-      byId.keys,
-      (current) => byId[current.id] ?? current,
-      bumpVersion: bumpVersion,
-      captureUpdate: CaptureUpdateAction.eventually,
-    );
-    if (updated.isNotEmpty) {
-      _syncBoundArrowsAfterTransform(
+    return _withDeferredSync(() {
+      final updated = updateElements(
         byId.keys,
-        previousSizes: previousSizes,
+        (current) => byId[current.id] ?? current,
         bumpVersion: bumpVersion,
         captureUpdate: CaptureUpdateAction.eventually,
       );
-      _captureHistory(captureUpdate);
-    }
-    return updated;
+      if (updated.isNotEmpty) {
+        _syncBoundArrowsAfterTransform(
+          byId.keys,
+          previousSizes: previousSizes,
+          bumpVersion: bumpVersion,
+          captureUpdate: CaptureUpdateAction.eventually,
+        );
+        _captureHistory(captureUpdate);
+      }
+      return updated;
+    });
   }
 
   /// Invalidates cached [ShapeCache] paths for [elementIds].
@@ -2182,21 +2425,23 @@ class MiDrawController extends ChangeNotifier {
     final byId = <String, ExcalidrawElement>{
       for (final element in rotated) element.id: element,
     };
-    final updated = updateElements(
-      byId.keys,
-      (current) => byId[current.id] ?? current,
-      bumpVersion: bumpVersion,
-      captureUpdate: CaptureUpdateAction.eventually,
-    );
-    if (updated.isNotEmpty) {
-      _syncBoundArrowsAfterTransform(
+    return _withDeferredSync(() {
+      final updated = updateElements(
         byId.keys,
+        (current) => byId[current.id] ?? current,
         bumpVersion: bumpVersion,
         captureUpdate: CaptureUpdateAction.eventually,
       );
-      _captureHistory(captureUpdate);
-    }
-    return updated;
+      if (updated.isNotEmpty) {
+        _syncBoundArrowsAfterTransform(
+          byId.keys,
+          bumpVersion: bumpVersion,
+          captureUpdate: CaptureUpdateAction.eventually,
+        );
+        _captureHistory(captureUpdate);
+      }
+      return updated;
+    });
   }
 
   /// Recomputes bound arrows for all elements in [changedIds] and updates the
@@ -2970,15 +3215,84 @@ class MiDrawController extends ChangeNotifier {
     editorState: _editorState,
   );
 
+  T _withDeferredSync<T>(T Function() body) {
+    _deferredSyncDepth++;
+    try {
+      return body();
+    } finally {
+      _deferredSyncDepth--;
+    }
+  }
+
   void _captureHistory(CaptureUpdateAction action) {
     switch (action) {
       case CaptureUpdateAction.immediately:
         _store.captureIncrement(_scene.elements, _currentObservedAppState());
+        _emitSyncDelta(source: MiDrawChangeSource.local, isCommitted: true);
       case CaptureUpdateAction.never:
         _store.updateSnapshot(_scene.elements, _currentObservedAppState());
+        _resetSyncBaseline();
       case CaptureUpdateAction.eventually:
-        break;
+        if (_deferredSyncDepth == 0) {
+          _emitSyncDelta(source: MiDrawChangeSource.local, isCommitted: false);
+        }
     }
+  }
+
+  bool get _hasChangeListeners =>
+      _onChange != null || _changeListeners.isNotEmpty;
+
+  void _dispatchChange(MiDrawChange change) {
+    _onChange?.call(change);
+    if (_changeListeners.isNotEmpty) {
+      for (final listener in List<MiDrawChangeCallback>.of(_changeListeners)) {
+        listener(change);
+      }
+    }
+  }
+
+  void _resetSyncBaseline({bool resetThrottler = false}) {
+    if (resetThrottler) {
+      _changeThrottler.reset();
+    }
+    _lastSyncedElements = <String, ExcalidrawElement>{
+      for (final element in _scene.elements) element.id: element,
+    };
+    _lastSyncedFiles = Map<String, BinaryFileData>.from(_scene.files.entries);
+  }
+
+  void _emitSyncDelta({
+    required MiDrawChangeSource source,
+    required bool isCommitted,
+  }) {
+    if (!_hasChangeListeners) {
+      _resetSyncBaseline();
+      return;
+    }
+
+    final nextElements = <String, ExcalidrawElement>{
+      for (final element in _scene.elements) element.id: element,
+    };
+    final nextFiles = Map<String, BinaryFileData>.from(_scene.files.entries);
+    final deltas = computeSyncElementDeltas(_lastSyncedElements, nextElements);
+    final fileDeltas = computeSyncFileDeltas(_lastSyncedFiles, nextFiles);
+
+    _lastSyncedElements = nextElements;
+    _lastSyncedFiles = nextFiles;
+
+    if (deltas.isEmpty && fileDeltas.isEmpty && !isCommitted) {
+      return;
+    }
+
+    _changeThrottler.add(
+      deltas: deltas,
+      files: fileDeltas,
+      source: source,
+      isCommitted: isCommitted,
+      snapshotElements: _changeThrottler.includeSnapshot
+          ? List<ExcalidrawElement>.of(_scene.elements)
+          : null,
+    );
   }
 
   static bool _setEquals(Set<String> a, Set<String> b) =>
@@ -2993,6 +3307,8 @@ class MiDrawController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _changeThrottler.dispose();
+    _changeListeners.clear();
     viewportController.dispose();
     imageCache.clear();
     shapeCache.clear();

@@ -26,6 +26,7 @@ import '../core/model/point_2d.dart';
 import '../core/model/shape_drawing.dart';
 import '../core/model/special_elements.dart';
 import '../core/serialization/clipboard_codec.dart';
+import '../core/sync/sync.dart';
 import '../render/excalidraw_font.dart';
 import '../render/frame_painter.dart';
 import '../render/free_draw_painter.dart';
@@ -63,11 +64,16 @@ class MiDrawCanvas extends StatefulWidget {
     this.onMultiPointChanged,
     this.onPickImage,
     this.onLinkOpen,
+    this.onChange,
     super.key,
   });
 
   /// Optional callback invoked when the user activates an element's `link`.
   final ValueChanged<String>? onLinkOpen;
+
+  /// Optional listener receiving versioned [MiDrawChange] sync deltas from
+  /// [controller].
+  final MiDrawChangeCallback? onChange;
 
   /// Controller managing scene data, active tool, selection, and viewport.
   final MiDrawController controller;
@@ -236,6 +242,12 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       _previewElement = null;
       _notifyMultiPoint(null);
       _attachController(widget.controller);
+    } else if ((widget.onChange != null) != (oldWidget.onChange != null)) {
+      if (widget.onChange != null) {
+        widget.controller.addChangeListener(_onSceneChange);
+      } else {
+        widget.controller.removeChangeListener(_onSceneChange);
+      }
     }
     if (widget.config != oldWidget.config ||
         widget.controller != oldWidget.controller) {
@@ -273,11 +285,19 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   void _attachController(MiDrawController controller) {
     controller.addListener(_onControllerChanged);
     controller.viewportController.addListener(_onViewportChanged);
+    if (widget.onChange != null) {
+      controller.addChangeListener(_onSceneChange);
+    }
   }
 
   void _detachController(MiDrawController controller) {
     controller.removeListener(_onControllerChanged);
     controller.viewportController.removeListener(_onViewportChanged);
+    controller.removeChangeListener(_onSceneChange);
+  }
+
+  void _onSceneChange(MiDrawChange change) {
+    widget.onChange?.call(change);
   }
 
   void _onViewportChanged() {

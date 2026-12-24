@@ -28,5 +28,6 @@ export 'rough/rough.dart';
 export 'serialization/clipboard_codec.dart';
 export 'serialization/library_codec.dart';
 export 'serialization/scene_restore.dart';
+export 'sync/sync.dart';
 export 'z_order/fractional_index.dart';
 export 'z_order/z_order.dart';

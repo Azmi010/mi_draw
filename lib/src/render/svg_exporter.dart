@@ -21,15 +21,49 @@ import 'z_order.dart';
 /// Path coordinates are formatted to 2 decimal places (with trailing zeroes
 /// stripped). Deleted elements and unrendered opaque elements (`embeddable`,
 /// `iframe`, `magicframe`) are excluded from the output.
+///
+/// Advanced options (`T4.10`):
+/// - [exportScale]: Multiplier applied to the SVG `width`/`height` attributes
+///   while preserving `viewBox` in logical scene coordinates (must be finite
+///   and `> 0`, defaults to `1`).
+/// - [elementIds]: When provided, exports only elements whose `id` is in this
+///   set.
+/// - [exportFrame]: When provided, exports only the frame with that `id` and
+///   its child elements (`element.frameId == exportFrame`).
+/// - [includeFrameBorder]: Whether to render the frame border and label when
+///   [exportFrame] is specified (defaults to `true`).
+/// - [backgroundColor]: Overrides the background fill color when background
+///   export is enabled.
 String exportSceneToSvg(
   Scene scene, {
   bool? exportBackground,
   double exportPadding = 10,
   bool? exportWithDarkMode,
+  double exportScale = 1,
+  Set<String>? elementIds,
+  String? exportFrame,
+  bool includeFrameBorder = true,
+  String? backgroundColor,
 }) {
+  if (!exportScale.isFinite || exportScale <= 0) {
+    throw ArgumentError.value(
+      exportScale,
+      'exportScale',
+      'must be finite and > 0',
+    );
+  }
+
   final visibleElements = <ExcalidrawElement>[
     for (final element in elementsInZOrder(scene.elements))
-      if (!element.isDeleted && _isRenderableElement(element)) element,
+      if (!element.isDeleted &&
+          _isRenderableElement(element) &&
+          _matchesExportFilter(
+            element,
+            elementIds: elementIds,
+            exportFrame: exportFrame,
+            includeFrameBorder: includeFrameBorder,
+          ))
+        element,
   ];
 
   final safePadding = exportPadding < 0 ? 0.0 : exportPadding;
@@ -142,16 +176,18 @@ String exportSceneToSvg(
 
   final widthStr = _fmt(width);
   final heightStr = _fmt(height);
-  final bgColor =
-      isDark && appState.viewBackgroundColor.toLowerCase() == '#ffffff'
+  final scaledWidthStr = _fmt(width * exportScale);
+  final scaledHeightStr = _fmt(height * exportScale);
+  final rawBgColor = backgroundColor ?? appState.viewBackgroundColor;
+  final bgColor = isDark && rawBgColor.toLowerCase() == '#ffffff'
       ? '#121212'
-      : appState.viewBackgroundColor;
+      : rawBgColor;
 
   final out = StringBuffer()
     ..write(
       '<svg version="1.1" xmlns="http://www.w3.org/2000/svg" '
       'viewBox="0 0 $widthStr $heightStr" '
-      'width="$widthStr" height="$heightStr"',
+      'width="$scaledWidthStr" height="$scaledHeightStr"',
     );
   if (isDark) {
     out.write(' filter="invert(93%) hue-rotate(180deg)"');
@@ -182,6 +218,24 @@ bool _isRenderableElement(ExcalidrawElement element) =>
     element is ExcalidrawTextElement ||
     element is ExcalidrawFrameElement ||
     element is ExcalidrawImageElement;
+
+bool _matchesExportFilter(
+  ExcalidrawElement element, {
+  required Set<String>? elementIds,
+  required String? exportFrame,
+  required bool includeFrameBorder,
+}) {
+  if (elementIds != null && !elementIds.contains(element.id)) {
+    return false;
+  }
+  if (exportFrame != null) {
+    if (element.id == exportFrame) {
+      return includeFrameBorder;
+    }
+    return element.frameId == exportFrame;
+  }
+  return true;
+}
 
 void _writeShapeElement(
   StringBuffer out,

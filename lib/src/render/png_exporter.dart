@@ -27,12 +27,24 @@ import 'z_order.dart';
 /// - [padding]: Logical pixel padding around scene bounds (defaults to `10`).
 /// - [darkMode]: Overrides dark mode rendering; defaults to
 ///   [AppState.exportWithDarkMode] or [ExcalidrawTheme.dark].
+/// - [elementIds]: When provided, exports only elements whose `id` is in this
+///   set.
+/// - [exportFrame]: When provided, exports only the frame with that `id` and
+///   its child elements (`element.frameId == exportFrame`).
+/// - [includeFrameBorder]: Whether to render the frame border and label when
+///   [exportFrame] is specified (defaults to `true`).
+/// - [backgroundColor]: Overrides the background fill color when [background]
+///   is enabled.
 Future<Uint8List> exportSceneToPng(
   Scene scene, {
   double scale = 1,
   bool? background,
   double padding = 10,
   bool? darkMode,
+  Set<String>? elementIds,
+  String? exportFrame,
+  bool includeFrameBorder = true,
+  String? backgroundColor,
   DecodedImageCache? imageCache,
   ShapeCache? shapeCache,
 }) async {
@@ -43,7 +55,15 @@ Future<Uint8List> exportSceneToPng(
 
   final visibleElements = <ExcalidrawElement>[
     for (final element in elementsInZOrder(scene.elements))
-      if (!element.isDeleted && _isRenderableElement(element)) element,
+      if (!element.isDeleted &&
+          _isRenderableElement(element) &&
+          _matchesPngExportFilter(
+            element,
+            elementIds: elementIds,
+            exportFrame: exportFrame,
+            includeFrameBorder: includeFrameBorder,
+          ))
+        element,
   ];
 
   final cache = imageCache ?? DecodedImageCache.shared;
@@ -78,9 +98,14 @@ Future<Uint8List> exportSceneToPng(
   final isDark =
       darkMode ??
       (appState.exportWithDarkMode || appState.theme == ExcalidrawTheme.dark);
-  final effectiveScene = isDark && appState.theme != ExcalidrawTheme.dark
-      ? scene.copyWith(appState: appState.copyWith(theme: ExcalidrawTheme.dark))
-      : scene;
+  final effectiveAppState = appState.copyWith(
+    theme: isDark ? ExcalidrawTheme.dark : appState.theme,
+    viewBackgroundColor: backgroundColor ?? appState.viewBackgroundColor,
+  );
+  final effectiveScene = scene.copyWith(
+    elements: visibleElements,
+    appState: effectiveAppState,
+  );
 
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(
@@ -115,6 +140,24 @@ Future<Uint8List> exportSceneToPng(
     image?.dispose();
     picture.dispose();
   }
+}
+
+bool _matchesPngExportFilter(
+  ExcalidrawElement element, {
+  required Set<String>? elementIds,
+  required String? exportFrame,
+  required bool includeFrameBorder,
+}) {
+  if (elementIds != null && !elementIds.contains(element.id)) {
+    return false;
+  }
+  if (exportFrame != null) {
+    if (element.id == exportFrame) {
+      return includeFrameBorder;
+    }
+    return element.frameId == exportFrame;
+  }
+  return true;
 }
 
 bool _isRenderableElement(ExcalidrawElement element) =>

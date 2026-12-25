@@ -652,13 +652,26 @@ class MiDrawController extends ChangeNotifier {
   ///   [AppState.exportBackground]).
   /// - [padding]: Logical pixel padding around scene bounds (defaults to `10`).
   /// - [darkMode]: Overrides dark mode rendering.
-  String exportSvg({bool? background, double padding = 10, bool? darkMode}) =>
-      exportSceneToSvg(
-        _scene,
-        exportBackground: background,
-        exportPadding: padding,
-        exportWithDarkMode: darkMode,
-      );
+  String exportSvg({
+    bool? background,
+    double padding = 10,
+    bool? darkMode,
+    double scale = 1,
+    Set<String>? elementIds,
+    String? exportFrame,
+    bool includeFrameBorder = true,
+    String? backgroundColor,
+  }) => exportSceneToSvg(
+    _scene,
+    exportBackground: background,
+    exportPadding: padding,
+    exportWithDarkMode: darkMode,
+    exportScale: scale,
+    elementIds: elementIds,
+    exportFrame: exportFrame,
+    includeFrameBorder: includeFrameBorder,
+    backgroundColor: backgroundColor,
+  );
 
   /// Exports the current [scene] to a PNG-encoded byte buffer.
   ///
@@ -672,12 +685,20 @@ class MiDrawController extends ChangeNotifier {
     bool? background,
     double padding = 10,
     bool? darkMode,
+    Set<String>? elementIds,
+    String? exportFrame,
+    bool includeFrameBorder = true,
+    String? backgroundColor,
   }) => exportSceneToPng(
     _scene,
     scale: scale,
     background: background,
     padding: padding,
     darkMode: darkMode,
+    elementIds: elementIds,
+    exportFrame: exportFrame,
+    includeFrameBorder: includeFrameBorder,
+    backgroundColor: backgroundColor,
     imageCache: imageCache,
     shapeCache: shapeCache,
   );

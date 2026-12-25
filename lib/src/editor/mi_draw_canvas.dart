@@ -27,6 +27,7 @@ import '../core/model/shape_drawing.dart';
 import '../core/model/special_elements.dart';
 import '../core/serialization/clipboard_codec.dart';
 import '../core/sync/sync.dart';
+import '../render/collaborator_overlay_painter.dart';
 import '../render/excalidraw_font.dart';
 import '../render/frame_painter.dart';
 import '../render/free_draw_painter.dart';
@@ -65,8 +66,13 @@ class MiDrawCanvas extends StatefulWidget {
     this.onPickImage,
     this.onLinkOpen,
     this.onChange,
+    this.collaborators = const <MiDrawCollaborator>[],
     super.key,
   });
+
+  /// External remote collaborator presence data rendered on the overlay layer
+  /// (cursors, name badges, and laser pointer trails; `T4.09`).
+  final List<MiDrawCollaborator> collaborators;
 
   /// Optional callback invoked when the user activates an element's `link`.
   final ValueChanged<String>? onLinkOpen;
@@ -2024,6 +2030,18 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
                                 .where((e) => _pendingEraseIds.contains(e.id))
                                 .toList(growable: false),
                             viewport: widget.controller.viewport,
+                          ),
+                        ),
+                      if (widget.collaborators.isNotEmpty)
+                        RepaintBoundary(
+                          child: IgnorePointer(
+                            child: CustomPaint(
+                              size: Size(width, height),
+                              painter: CollaboratorOverlayPainter(
+                                collaborators: widget.collaborators,
+                                viewport: widget.controller.viewport,
+                              ),
+                            ),
                           ),
                         ),
                     ],

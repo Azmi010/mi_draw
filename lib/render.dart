@@ -1,3 +1,4 @@
+export 'src/render/collaborator_overlay_painter.dart';
 export 'src/render/excalidraw_font.dart';
 export 'src/render/free_draw_painter.dart';
 export 'src/render/image_painter.dart';

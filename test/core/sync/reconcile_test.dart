@@ -56,6 +56,38 @@ void main() {
       expect(shouldDiscardRemoteElement(local, remote), isTrue);
     });
 
+    test('equal version and versionNonce resolves divergent fractional indices '
+        'deterministically', () {
+      final localRepaired = _rect(
+        id: 'r1',
+        version: 2,
+        versionNonce: 42,
+        index: 'a1G',
+      );
+      final remoteRepaired = _rect(
+        id: 'r1',
+        version: 2,
+        versionNonce: 42,
+        index: 'a18',
+      );
+      final remoteInvalid = _rect(
+        id: 'r1',
+        version: 2,
+        versionNonce: 42,
+        index: 'a00',
+      );
+
+      // Smaller valid index wins regardless of arrival order.
+      expect(
+        shouldDiscardRemoteElement(localRepaired, remoteRepaired),
+        isFalse,
+      );
+      expect(shouldDiscardRemoteElement(remoteRepaired, localRepaired), isTrue);
+      // Valid index wins over invalid/missing index.
+      expect(shouldDiscardRemoteElement(localRepaired, remoteInvalid), isTrue);
+      expect(shouldDiscardRemoteElement(remoteInvalid, localRepaired), isFalse);
+    });
+
     test('activeLocalElementIds protects local element from higher remote', () {
       final local = _rect(id: 'editing', versionNonce: 50);
       final remote = _rect(id: 'editing', version: 10, versionNonce: 1);

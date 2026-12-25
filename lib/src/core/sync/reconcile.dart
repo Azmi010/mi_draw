@@ -25,8 +25,28 @@ bool shouldDiscardRemoteElement(
   if (local.version > remote.version) {
     return true;
   }
-  if (local.version == remote.version &&
-      local.versionNonce <= remote.versionNonce) {
+  if (local.version == remote.version) {
+    if (local.versionNonce < remote.versionNonce) {
+      return true;
+    }
+    if (local.versionNonce > remote.versionNonce) {
+      return false;
+    }
+    // Equal version and versionNonce: resolve divergent locally-repaired
+    // fractional indices deterministically (prefer valid over invalid/missing,
+    // then lexicographically smaller index) so peers converge on anti-entropy
+    // sync without bumping version metadata.
+    final localValid = isValidFractionalIndex(local.index);
+    final remoteValid = isValidFractionalIndex(remote.index);
+    if (localValid && !remoteValid) {
+      return true;
+    }
+    if (!localValid && remoteValid) {
+      return false;
+    }
+    if (localValid && remoteValid && local.index != remote.index) {
+      return local.index!.compareTo(remote.index!) <= 0;
+    }
     return true;
   }
   return false;

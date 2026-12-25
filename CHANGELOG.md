@@ -1,3 +1,20 @@
+## 0.4.0
+
+* **Sync-Ready Delta Protocol & Reconciliation (v0.4):**
+  * Versioned `mi_draw/delta` envelope (`MiDrawChange`, `MiDrawElementDelta`, `MiDrawChangeSource`) and delta specification (`docs/sync-delta-spec.md`) (`T4.01`).
+  * Throttled outbound `onChange` listener/callback (`DeltaThrottler`) emitting committed and interactive deltas without echo loops (`T4.02`).
+  * Pure-Dart deterministic `reconcileElements` / `reconcileDeltas` (`version` wins, lower `versionNonce` tie-breaks) and deterministic fractional index repair (`orderAndRepairFractionalIndices`) (`T4.03`–`T4.04`).
+  * Fixed equal-`(version, versionNonce)` convergence tie-break in `shouldDiscardRemoteElement` so locally repaired colliding fractional indices always converge across peers on anti-entropy sync.
+  * `applyRemoteChange` / `applyRemoteElements` protecting active local edits (`beginLocalEdit` / `endLocalEdit`, inline text editing, uncommitted drags) (`T4.05`).
+  * Sync-aware history preserving peer edits across local undo/redo (`T4.06`).
+  * Property and fuzz convergence tests (idempotency, commutativity, associativity, 2-client and 3-client network reordering/duplication/partition simulations) (`T4.07`).
+* **View-Only Mode, Collaborator Overlays & Advanced Export:**
+  * Documented and tested read-only view mode (`docs/view-mode.md`) allowing navigation, export, and live remote sync updates while blocking local mutations (`T4.08`).
+  * Pure-Dart `MiDrawCollaborator` model and `CollaboratorOverlayPainter` layer on `MiDrawCanvas` rendering remote participant cursors, name badges, press indicators, and fading laser pointer trails (`T4.09`).
+  * Advanced SVG/PNG export options: `exportScale`/`scale`, `elementIds`, `exportFrame`, `includeFrameBorder`, and `backgroundColor` (`T4.10`).
+  * Serverless two-canvas local sync demo (`example/lib/local_sync_demo.dart`) with pause/resume partition queue, view-only toggle, and live remote cursors (`T4.11`).
+  * Added [ADR-0010](docs/adr/0010-sync-reconciliation-and-collaborator-overlay.md) (`T4.12`).
+
 ## 0.3.0
 
 * **Arrows, Bindings & Container Labels (v0.3):**

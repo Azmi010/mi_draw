@@ -15,6 +15,7 @@ Architectural decisions verified and locked at the end of **Phase 0 (`S0.0`–`S
 | [ADR-0007](0007-sdk-constraints-and-platform-renderer-support.md) | Minimum Flutter/Dart SDK Constraints & Web/Platform Renderer Support | Accepted | `S0.15` |
 | [ADR-0008](0008-editor-cache-and-ui-architecture-m2.md) | M2 Editor Rendering Cache, Gesture-Grouped History, & Optional UI Overlay Config | Accepted | M2 (`T2.26`–`T2.33`) |
 | [ADR-0009](0009-advanced-editor-arrows-structure-and-library.md) | M3 Advanced Editor — Arrows, Structure, Snapping, and Library | Accepted | M3 (`T3.01`–`T3.18`) |
+| [ADR-0010](0010-sync-reconciliation-and-collaborator-overlay.md) | M4 Sync Reconciliation, Tie-Break Index Convergence, & Collaborator Overlay | Accepted | M4 (`T4.01`–`T4.12`) |
 
 ## Phase 0 → M0 / M1 Gate Decision (`S0.16`)
 

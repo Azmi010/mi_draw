@@ -8,11 +8,11 @@ format (`.excalidraw` v2), written in pure Dart and rendered with
 > with the Excalidraw format. It is **not** affiliated with, endorsed by, or
 > sponsored by Excalidraw.
 
-> **Status:** **v0.3 (Advanced Editor)** — read/write `.excalidraw` v2 &
-> `.excalidrawlib` (v1→v2 migration), deterministic rough & freehand geometry,
-> interactive editor with bound/elbow arrows, container labels, groups, frames,
-> fractional z-order, snapping, eraser, image crop, library panel, and PNG/SVG
-> export.
+> **Status:** **v0.4 (Sync-Ready)** — read/write `.excalidraw` v2 &
+> `.excalidrawlib`, deterministic rough & freehand geometry, interactive
+> editor with bound/elbow arrows, groups, frames, snapping, eraser, library
+> panel, versioned sync deltas with deterministic reconciliation, view-only
+> mode, remote collaborator cursor/laser overlays, and advanced PNG/SVG export.
 
 ## Quick Start
 
@@ -92,6 +92,9 @@ MiDrawCanvas(
 )
 ```
 
+For full read-only behavior, allowed navigation/sync operations, and blocked
+mutations when `viewMode: true`, see [docs/view-mode.md](docs/view-mode.md).
+
 ## Architecture
 
 - `lib/src/core/`: Pure Dart models, JSON serialization/restoration, geometry,
@@ -120,7 +123,29 @@ MiDrawCanvas(
   server headers (optional `COOP`/`COEP` enables multi-threaded SkWasm).
 - **Desktop (`macOS`, `Windows`, `Linux`):** Best-effort support.
 
-## Format Compatibility & Known Limitations (v0.3)
+## Real-Time Sync Integration (v0.4)
+
+`mi_draw` does not bundle a backend server. Instead, it exposes a
+transport-agnostic delta protocol (`mi_draw/delta`), deterministic pure-Dart
+reconciliation, and external collaborator overlay support:
+
+- **Wire format spec:** [docs/sync-delta-spec.md](docs/sync-delta-spec.md)
+- **View-only viewer mode:** [docs/view-mode.md](docs/view-mode.md)
+- **Serverless two-canvas example:** [example/lib/local_sync_demo.dart](example/lib/local_sync_demo.dart)
+
+```dart
+final controllerA = MiDrawController(
+  onChange: (change) {
+    final wire = MiDrawChange.fromJson(change.toJson());
+    controllerB.applyRemoteChange(wire);
+  },
+);
+```
+
+To display remote participant cursors and laser trails, pass
+`List<MiDrawCollaborator>` to `MiDrawCanvas(collaborators: ...)`.
+
+## Format Compatibility & Known Limitations (v0.4)
 
 - **Reference schema:** `@excalidraw/excalidraw@0.18.1` (`version: 2`,
   `VERSIONS.excalidraw = 2`). Unknown properties and unsupported element types
@@ -140,8 +165,6 @@ MiDrawCanvas(
     tight box clipping so fallback fonts wider than `Excalifont` do not wrap or
     clip unexpectedly.
 - **Deferred to later milestones:**
-  - Real-time sync (`onChange` deltas, `applyRemoteChanges`, `reconcile`) and
-    remote participant cursors (v0.4).
   - Embedded scene data inside PNG/SVG exports (v1.0).
   - Linear element `getElementBounds` currently uses `points` directly rather
     than Rough.js curve/arrowhead ops.

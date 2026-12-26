@@ -133,7 +133,8 @@ String exportSceneToSvg(
             'height="${_fmt(element.height)}" '
             'rx="${_fmt(frameBorderRadius)}" ry="${_fmt(frameBorderRadius)}" '
             'fill="none" stroke="$stroke" '
-            'stroke-width="${_fmt(element.strokeWidth)}"/>',
+            'stroke-width="${_fmt(element.strokeWidth)}" '
+            'data-id="${_escapeAttr(element.id)}"/>',
           )
           ..write(
             '<text x="${_fmt(element.x + offsetX)}" '

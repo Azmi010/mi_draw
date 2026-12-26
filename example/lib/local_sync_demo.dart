@@ -42,6 +42,7 @@ class _LocalSyncDemoPageState extends State<LocalSyncDemoPage> {
 
   bool _syncOnline = true;
   bool _clientBViewOnly = false;
+  bool _seeding = false;
   int _sentByA = 0;
   int _sentByB = 0;
 
@@ -84,12 +85,21 @@ class _LocalSyncDemoPageState extends State<LocalSyncDemoPage> {
       seed: 42,
       index: 'a0',
     );
-    _clientA.addElement(rect);
+    _seeding = true;
+    try {
+      _clientA.addElement(rect);
+    } finally {
+      _seeding = false;
+    }
   }
 
   void _onChangeFromA(MiDrawChange change) {
     final wire = MiDrawChange.fromJson(change.toJson());
-    setState(() => _sentByA += 1);
+    if (_seeding) {
+      _sentByA += 1;
+    } else if (mounted) {
+      setState(() => _sentByA += 1);
+    }
     if (_syncOnline) {
       scheduleMicrotask(() {
         if (mounted) {
@@ -103,7 +113,9 @@ class _LocalSyncDemoPageState extends State<LocalSyncDemoPage> {
 
   void _onChangeFromB(MiDrawChange change) {
     final wire = MiDrawChange.fromJson(change.toJson());
-    setState(() => _sentByB += 1);
+    if (mounted) {
+      setState(() => _sentByB += 1);
+    }
     if (_syncOnline) {
       scheduleMicrotask(() {
         if (mounted) {
@@ -120,10 +132,10 @@ class _LocalSyncDemoPageState extends State<LocalSyncDemoPage> {
       _syncOnline = online;
       if (_syncOnline) {
         for (final delta in _pendingForB) {
-          _clientA.applyRemoteChange(delta);
+          _clientB.applyRemoteChange(delta);
         }
         for (final delta in _pendingForA) {
-          _clientB.applyRemoteChange(delta);
+          _clientA.applyRemoteChange(delta);
         }
         _pendingForA.clear();
         _pendingForB.clear();

@@ -99,7 +99,7 @@ Future<Uint8List> exportSceneToPng(
       darkMode ??
       (appState.exportWithDarkMode || appState.theme == ExcalidrawTheme.dark);
   final effectiveAppState = appState.copyWith(
-    theme: isDark ? ExcalidrawTheme.dark : appState.theme,
+    theme: isDark ? ExcalidrawTheme.dark : ExcalidrawTheme.light,
     viewBackgroundColor: backgroundColor ?? appState.viewBackgroundColor,
   );
   final effectiveScene = scene.copyWith(

@@ -137,6 +137,7 @@ void main() {
       final actualSvg = exportSceneToSvg(scene);
       final oracleSvg = oracleFile.readAsStringSync();
 
+      final sceneElementIds = scene.elements.map((e) => e.id).toSet();
       final actualIds = RegExp('data-id="([^"]+)"')
           .allMatches(actualSvg)
           .map((m) => m.group(1)!)
@@ -145,7 +146,9 @@ void main() {
           .allMatches(oracleSvg)
           .map((m) => m.group(1)!)
           .toSet();
-      expect(actualIds, equals(oracleIds));
+      // Excalidraw emits a synthetic `data-id` (e.g. `id0`) for the frame
+      // label text node; compare all real scene element IDs.
+      expect(actualIds, equals(oracleIds.intersection(sceneElementIds)));
     });
   });
 

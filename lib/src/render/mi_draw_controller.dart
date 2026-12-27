@@ -32,6 +32,7 @@ import '../core/model/shape_drawing.dart';
 import '../core/model/special_elements.dart';
 import '../core/serialization/clipboard_codec.dart';
 import '../core/serialization/library_codec.dart';
+import '../core/serialization/scene_embed.dart';
 import '../core/serialization/scene_restore.dart';
 import '../core/sync/sync.dart';
 import '../core/z_order/z_order.dart';
@@ -623,6 +624,40 @@ class MiDrawController extends ChangeNotifier {
     loadScene(loaded, syncViewport: syncViewport);
   }
 
+  /// Extracts and restores an embedded Excalidraw scene from an
+  /// `.excalidraw.svg` string and replaces the current [scene].
+  ///
+  /// Throws a [FormatException] if [svgString] does not contain a valid
+  /// embedded scene payload.
+  void loadFromSvg(
+    String svgString, {
+    bool restoreLegacy = true,
+    bool syncViewport = true,
+  }) {
+    final loaded = sceneFromEmbeddedSvg(
+      svgString,
+      restoreLegacy: restoreLegacy,
+    );
+    loadScene(loaded, syncViewport: syncViewport);
+  }
+
+  /// Extracts and restores an embedded Excalidraw scene from `.excalidraw.png`
+  /// bytes and replaces the current [scene].
+  ///
+  /// Throws a [FormatException] if [pngBytes] does not contain a valid
+  /// embedded scene payload.
+  void loadFromPng(
+    Uint8List pngBytes, {
+    bool restoreLegacy = true,
+    bool syncViewport = true,
+  }) {
+    final loaded = sceneFromEmbeddedPng(
+      pngBytes,
+      restoreLegacy: restoreLegacy,
+    );
+    loadScene(loaded, syncViewport: syncViewport);
+  }
+
   /// Parses a decoded `.excalidraw` JSON map and replaces the current [scene].
   ///
   /// When [restoreLegacy] is `true` (the default), applies
@@ -652,6 +687,8 @@ class MiDrawController extends ChangeNotifier {
   ///   [AppState.exportBackground]).
   /// - [padding]: Logical pixel padding around scene bounds (defaults to `10`).
   /// - [darkMode]: Overrides dark mode rendering.
+  /// - [embedScene]: When `true`, embeds the serialized scene in SVG metadata
+  ///   for round-trip editing in Excalidraw or `mi_draw`.
   String exportSvg({
     bool? background,
     double padding = 10,
@@ -661,6 +698,7 @@ class MiDrawController extends ChangeNotifier {
     String? exportFrame,
     bool includeFrameBorder = true,
     String? backgroundColor,
+    bool embedScene = false,
   }) => exportSceneToSvg(
     _scene,
     exportBackground: background,
@@ -671,6 +709,7 @@ class MiDrawController extends ChangeNotifier {
     exportFrame: exportFrame,
     includeFrameBorder: includeFrameBorder,
     backgroundColor: backgroundColor,
+    embedScene: embedScene,
   );
 
   /// Exports the current [scene] to a PNG-encoded byte buffer.
@@ -680,6 +719,8 @@ class MiDrawController extends ChangeNotifier {
   ///   `false`).
   /// - [padding]: Logical pixel padding around scene bounds (defaults to `10`).
   /// - [darkMode]: Overrides dark mode rendering.
+  /// - [embedScene]: When `true`, embeds the serialized scene in a PNG `tEXt`
+  ///   chunk for round-trip editing in Excalidraw or `mi_draw`.
   Future<Uint8List> exportPng({
     double scale = 1,
     bool? background,
@@ -689,6 +730,7 @@ class MiDrawController extends ChangeNotifier {
     String? exportFrame,
     bool includeFrameBorder = true,
     String? backgroundColor,
+    bool embedScene = false,
   }) => exportSceneToPng(
     _scene,
     scale: scale,
@@ -699,6 +741,7 @@ class MiDrawController extends ChangeNotifier {
     exportFrame: exportFrame,
     includeFrameBorder: includeFrameBorder,
     backgroundColor: backgroundColor,
+    embedScene: embedScene,
     imageCache: imageCache,
     shapeCache: shapeCache,
   );

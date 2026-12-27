@@ -14,6 +14,7 @@ import '../core/model/shape_elements.dart';
 import '../core/model/special_elements.dart';
 import '../core/rough/excalidraw_rough_adapter.dart';
 import '../core/rough/rough_types.dart';
+import '../core/serialization/scene_embed.dart';
 import 'z_order.dart';
 
 /// Exports [scene] to an Excalidraw-compatible SVG document string.
@@ -34,6 +35,9 @@ import 'z_order.dart';
 ///   [exportFrame] is specified (defaults to `true`).
 /// - [backgroundColor]: Overrides the background fill color when background
 ///   export is enabled.
+/// - [embedScene]: When `true`, embeds the serialized [scene] inside the SVG
+///   `<metadata>` element so it can be re-opened in Excalidraw or `mi_draw`
+///   (`T5.01`).
 String exportSceneToSvg(
   Scene scene, {
   bool? exportBackground,
@@ -44,6 +48,7 @@ String exportSceneToSvg(
   String? exportFrame,
   bool includeFrameBorder = true,
   String? backgroundColor,
+  bool embedScene = false,
 }) {
   if (!exportScale.isFinite || exportScale <= 0) {
     throw ArgumentError.value(
@@ -193,8 +198,11 @@ String exportSceneToSvg(
   if (isDark) {
     out.write(' filter="invert(93%) hue-rotate(180deg)"');
   }
+  final metadataXml = embedScene
+      ? buildExcalidrawSvgMetadata(scene.toJsonString())
+      : '<metadata/>';
   out
-    ..write('><!-- svg-source:excalidraw --><metadata/><defs>')
+    ..write('><!-- svg-source:excalidraw -->$metadataXml<defs>')
     ..write(defsBuffer.toString())
     ..write('<style class="style-fonts"></style></defs>');
   if (includeBackground) {

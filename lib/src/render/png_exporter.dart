@@ -13,6 +13,7 @@ import '../core/model/linear_elements.dart';
 import '../core/model/scene.dart';
 import '../core/model/shape_elements.dart';
 import '../core/model/special_elements.dart';
+import '../core/serialization/scene_embed.dart';
 import 'image_painter.dart';
 import 'scene_painter.dart';
 import 'shape_cache.dart';
@@ -35,6 +36,9 @@ import 'z_order.dart';
 ///   [exportFrame] is specified (defaults to `true`).
 /// - [backgroundColor]: Overrides the background fill color when [background]
 ///   is enabled.
+/// - [embedScene]: When `true`, embeds the serialized [scene] in a PNG `tEXt`
+///   chunk (`application/vnd.excalidraw+json`) so it can be re-opened in
+///   Excalidraw or `mi_draw` (`T5.01`).
 Future<Uint8List> exportSceneToPng(
   Scene scene, {
   double scale = 1,
@@ -45,6 +49,7 @@ Future<Uint8List> exportSceneToPng(
   String? exportFrame,
   bool includeFrameBorder = true,
   String? backgroundColor,
+  bool embedScene = false,
   DecodedImageCache? imageCache,
   ShapeCache? shapeCache,
 }) async {
@@ -135,7 +140,11 @@ Future<Uint8List> exportSceneToPng(
     if (byteData == null) {
       throw StateError('Failed to encode exported scene as PNG.');
     }
-    return byteData.buffer.asUint8List();
+    final pngBytes = byteData.buffer.asUint8List();
+    if (embedScene) {
+      return embedSceneInPngBytes(pngBytes, scene.toJsonString());
+    }
+    return pngBytes;
   } finally {
     image?.dispose();
     picture.dispose();

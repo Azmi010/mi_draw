@@ -86,6 +86,26 @@ Mean total time decreased by 80.2% on Android, 60.7% on iOS, and 57.7% on Chrome
 - On **entry-level Android (`SM A135F`)**, `total p50` dropped from `24.665 ms` (`T1.40`) to **`13.008 ms`** (cold) and **`13.665 ms`** (warm), with **`0%` of frames exceeding `16.67 ms` in `build` (`p95 = 10.517 ms`) and `raster` (`p95 = 10.056 ms`) during warm pan/zoom**.
 - **Web CanvasKit** maintains `0%` over-budget across all 90 frames in both cold and warm sweeps (`p95 = 6.600 ms` / `6.401 ms`).
 
-## 6. Upcoming Milestone Targets
+## 6. T5.02 `MiDrawCanvas` 2,000-Element Spatial Index Benchmark
 
-- **`T5.02` (M5 / v1.0):** Spatial index optimization for 2,000-element scenes.
+- **Run date:** 2026-12-27
+- **Harness:** `example/lib/benchmark_t502.dart` (`MiDrawCanvas` + `MiDrawController` + `MiDrawConfig(showZoomControls: true)` + `ShapeCache(maxEntries: 2000)` + `SceneRenderIndex` / `SpatialIndex`), Flutter `--profile`
+- **Scene:** 2,000 mixed elements (`rectangle`, `ellipse`, `diamond`, `arrow`, multi-point `line` in 50×40 grid); 8 warmup frames excluded; 90 animated pan/zoom frames (`zoom 0.85±0.30`)
+- **Optimizations applied:**
+  1. Added pure-Dart `SpatialIndex` (`lib/src/core/geometry/spatial_index.dart`) — uniform 2D grid with `O(1)` monotonic stamp deduplication, ascending z-order output, overflow list for oversized elements, and zoomed-out fallback.
+  2. Added `SceneRenderIndex` cached by `scene.elements` list identity inside `ShapeCache`, eliminating per-frame `getFramesById`, `elementsInZOrder`, and `boundsFor` scans across all 2,000 elements.
+  3. Reused a single `Paint` instance inside `ScenePainter._paintLinkBadge`.
+- **Dart VM host (`tool/benchmark/run_vm_bench.dart`, Windows, Dart `3.14.0`):**
+  - 500 elements (`30` visible): linear scan `p50 = 0.002 ms` / `p95 = 0.065 ms`; `SpatialIndex` build `3.131 ms` (`301` cells), query `p50 = 0.047 ms` / `p95 = 0.084 ms` (`0% >16.67 ms`).
+  - 2,000 elements (`108` visible): linear scan `p50 = 0.009 ms` / `p95 = 0.054 ms`; `SpatialIndex` build `1.855 ms` (`324` cells), query `p50 = 0.074 ms` / `p95 = 0.105 ms` (`0% >16.67 ms`).
+
+| Platform / Device | Phase | `cacheEntries` | `build p50 / p95 / max (ms)` | `raster p50 / p95 / max (ms)` | `total mean / p50 / p95 / max (ms)` | `total >16.67 ms` |
+|---|---|---:|---|---|---|---:|
+| **Web** (`Microsoft Edge`) | Cold sweep | `56` | `6.600 / 7.701 / 8.600` | `1.000 / 1.301 / 2.401` | `8.032 / 8.000 / 9.500 / 10.500` | `0 / 90` (`0.0%`) |
+| **Web** (`Microsoft Edge`) | Warm sweep | `56` | `6.100 / 8.300 / 8.799` | `0.899 / 1.200 / 1.500` | `7.495 / 7.400 / 9.801 / 10.399` | `0 / 90` (`0.0%`) |
+
+*(Note: Android `--profile` run for `T5.02` was skipped/cancelled after duplicate `GradleDaemon 9.5.0` builds hung.)*
+
+**Analysis (`NFR-01`):**
+- On **Web (Edge)**, the 2,000-element `MiDrawCanvas` editor maintains **`0 / 90` (`0.0%`) frames over `16.67 ms`** in both cold (`p95 = 9.500 ms`, `max = 10.500 ms`) and warm (`p95 = 9.801 ms`, `max = 10.399 ms`) sweeps — comfortably within the 60 fps budget.
+- On Dart VM, raw float array scanning is slightly faster than grid hashing for 2,000 simple rects (`0.009 ms` vs `0.074 ms`), but both are negligible (`< 0.5%` of a frame); the main runtime win in `ScenePainter` comes from caching `sortedElements`, `framesById`, and expanded `cullingBounds` per scene snapshot inside `SceneRenderIndex`.

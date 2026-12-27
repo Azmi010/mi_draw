@@ -17,7 +17,6 @@ import 'linear_painter.dart';
 import 'shape_cache.dart';
 import 'shape_painter.dart';
 import 'text_painter.dart';
-import 'z_order.dart';
 
 /// Paints supported scene elements in Excalidraw z-order.
 class ScenePainter extends CustomPainter {
@@ -122,18 +121,25 @@ class ScenePainter extends CustomPainter {
       _paintGrid(canvas, visibleBounds, activeViewport.zoom, isDark);
     }
 
-    final framesById = getFramesById(scene.elements);
-    for (final element in elementsInZOrder(scene.elements)) {
+    final renderIndex = shapeCache.renderIndexFor(scene.elements);
+    final sortedElements = renderIndex.sortedElements;
+    final framesById = renderIndex.framesById;
+    final cullingBounds = renderIndex.cullingBounds;
+    final candidates = renderIndex.spatialIndex.query(visibleBounds);
+
+    for (var c = 0; c < candidates.length; c++) {
+      final idx = candidates[c];
+      final element = sortedElements[idx];
       if (element.isDeleted || element.id == editingElementId) {
+        continue;
+      }
+      if (!cullingBounds[idx].intersects(visibleBounds)) {
         continue;
       }
       final parentFrame = element.frameId != null
           ? framesById[element.frameId]
           : null;
       if (parentFrame != null && !_isVisible(parentFrame, visibleBounds)) {
-        continue;
-      }
-      if (!_isVisible(element, visibleBounds)) {
         continue;
       }
 
@@ -200,26 +206,18 @@ class ScenePainter extends CustomPainter {
     );
     final bgColor = isDark ? const Color(0xff2c2f59) : const Color(0xffe9e7fd);
     final fgColor = isDark ? const Color(0xffb5b0ff) : const Color(0xff5b53d6);
-    canvas
-      ..drawCircle(
-        center,
-        radius,
-        Paint()
-          ..color = bgColor
-          ..style = PaintingStyle.fill,
-      )
-      ..drawCircle(
-        center,
-        radius,
-        Paint()
-          ..color = fgColor.withValues(alpha: 0.6)
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0 / effectiveZoom,
-      );
-    final iconSize = 10.0 / effectiveZoom;
-    final iconPaint = Paint()
-      ..color = fgColor
+    final paint = Paint()
+      ..color = bgColor
+      ..style = PaintingStyle.fill;
+    canvas.drawCircle(center, radius, paint);
+    paint
+      ..color = fgColor.withValues(alpha: 0.6)
       ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.0 / effectiveZoom;
+    canvas.drawCircle(center, radius, paint);
+    final iconSize = 10.0 / effectiveZoom;
+    paint
+      ..color = fgColor
       ..strokeWidth = 1.5 / effectiveZoom
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
@@ -227,16 +225,16 @@ class ScenePainter extends CustomPainter {
     final topRight = Offset(center.dx + half, center.dy - half);
     final bottomLeft = Offset(center.dx - half, center.dy + half);
     canvas
-      ..drawLine(bottomLeft, topRight, iconPaint)
+      ..drawLine(bottomLeft, topRight, paint)
       ..drawLine(
         topRight,
         Offset(topRight.dx - half * 1.1, topRight.dy),
-        iconPaint,
+        paint,
       )
       ..drawLine(
         topRight,
         Offset(topRight.dx, topRight.dy + half * 1.1),
-        iconPaint,
+        paint,
       );
   }
 

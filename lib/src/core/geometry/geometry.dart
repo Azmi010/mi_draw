@@ -8,4 +8,5 @@ export 'element_rotate.dart';
 export 'image_crop.dart';
 export 'line_segment.dart';
 export 'snapping.dart';
+export 'spatial_index.dart';
 export 'viewport.dart';

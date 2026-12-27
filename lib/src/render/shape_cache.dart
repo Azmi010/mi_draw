@@ -1,13 +1,44 @@
 import 'dart:collection';
 import 'dart:ui' as ui;
 
+import '../core/frame/frames.dart';
 import '../core/geometry/bounds.dart';
 import '../core/geometry/element_bounds.dart';
+import '../core/geometry/spatial_index.dart';
 import '../core/model/excalidraw_element.dart';
 import '../core/model/linear_elements.dart';
 import '../core/model/special_elements.dart';
 import '../core/rough/rough_types.dart';
 import 'path_conversion.dart';
+import 'z_order.dart';
+
+/// Precomputed z-order list, frame map, culling bounds, and [SpatialIndex] for
+/// an immutable `scene.elements` list snapshot (`T5.02`).
+class SceneRenderIndex {
+  SceneRenderIndex._({
+    required this.sourceElements,
+    required this.sortedElements,
+    required this.framesById,
+    required this.cullingBounds,
+    required this.spatialIndex,
+  });
+
+  /// Exact list reference this index was built from.
+  final List<ExcalidrawElement> sourceElements;
+
+  /// Elements sorted in Excalidraw z-order.
+  final List<ExcalidrawElement> sortedElements;
+
+  /// Lookup table of active/known frames keyed by frame ID.
+  final Map<String, ExcalidrawFrameElement> framesById;
+
+  /// Expanded culling bounds aligned by index with [sortedElements].
+  final List<Bounds> cullingBounds;
+
+  /// Uniform 2D grid index holding non-deleted element indices in
+  /// [sortedElements].
+  final SpatialIndex spatialIndex;
+}
 
 /// Cached rough drawables paired with their converted [ui.Path] lists.
 class CachedDrawableEntry {
@@ -39,6 +70,54 @@ class ShapeCache {
       LinkedHashMap<(String, int, int), CachedDrawableEntry>();
   final LinkedHashMap<(String, int, int), Bounds> _boundsEntries =
       LinkedHashMap<(String, int, int), Bounds>();
+  SceneRenderIndex? _renderIndex;
+
+  /// Returns a cached [SceneRenderIndex] for [elements], rebuilding only when
+  /// the list identity changes or the cache is invalidated (`T5.02`).
+  SceneRenderIndex renderIndexFor(List<ExcalidrawElement> elements) {
+    final existing = _renderIndex;
+    if (existing != null && identical(existing.sourceElements, elements)) {
+      return existing;
+    }
+
+    final sorted = elementsInZOrder(elements);
+    final framesById = getFramesById(sorted);
+    final cullingBounds = List<Bounds>.filled(sorted.length, Bounds.zero);
+
+    for (var i = 0; i < sorted.length; i++) {
+      final element = sorted[i];
+      if (element.isDeleted) continue;
+      final extraTop = element is ExcalidrawFrameElement
+          ? frameLabelFontSize * 3
+          : 0.0;
+      final padding =
+          element.strokeWidth.abs() * 10 +
+          element.roughness.abs() * 10 +
+          extraTop;
+      cullingBounds[i] = boundsFor(element).expand(padding);
+    }
+
+    final cellSize = SpatialIndex.estimateCellSize(cullingBounds);
+    final spatialIndex = SpatialIndex(
+      itemCount: sorted.length,
+      cellSize: cellSize,
+    );
+    for (var i = 0; i < sorted.length; i++) {
+      if (!sorted[i].isDeleted) {
+        spatialIndex.insert(i, cullingBounds[i]);
+      }
+    }
+
+    final built = SceneRenderIndex._(
+      sourceElements: elements,
+      sortedElements: sorted,
+      framesById: framesById,
+      cullingBounds: cullingBounds,
+      spatialIndex: spatialIndex,
+    );
+    _renderIndex = built;
+    return built;
+  }
 
   /// Number of cached elements.
   int get length => _entries.length;
@@ -141,11 +220,13 @@ class ShapeCache {
   void invalidateElement(String elementId) {
     _entries.removeWhere((key, _) => key.$1 == elementId);
     _boundsEntries.removeWhere((key, _) => key.$1 == elementId);
+    _renderIndex = null;
   }
 
-  /// Removes all cached paths and bounds.
+  /// Removes all cached paths, bounds, and spatial index.
   void clear() {
     _entries.clear();
     _boundsEntries.clear();
+    _renderIndex = null;
   }
 }

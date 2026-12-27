@@ -23,7 +23,9 @@ void main() {
         const <int>[],
         utf8.encode('hi'),
         utf8.encode('Excalidraw round-trip test! 🚀 日本語 Halo dunia'),
-        utf8.encode(List<String>.filled(200, '{"type":"rectangle","x":10},').join()),
+        utf8.encode(
+          List<String>.filled(200, '{"type":"rectangle","x":10},').join(),
+        ),
         Uint8List.fromList(List<int>.generate(256, (i) => i)),
       ];
 
@@ -77,7 +79,9 @@ void main() {
         throwsFormatException,
       );
 
-      final valid = Uint8List.fromList(zlibEncode(utf8.encode('checksum test')));
+      final valid = Uint8List.fromList(
+        zlibEncode(utf8.encode('checksum test')),
+      );
       valid[valid.length - 1] ^= 0xFF;
       expect(() => zlibDecode(valid), throwsFormatException);
     });

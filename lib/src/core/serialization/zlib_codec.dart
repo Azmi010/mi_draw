@@ -196,9 +196,7 @@ void _writeFixedHuffmanBlock(_BitWriter writer, Uint8List data) {
       final h = hash3(pos);
       var candidate = head[h];
       var chainLeft = 32;
-      while (candidate >= 0 &&
-          pos - candidate <= windowSize &&
-          chainLeft > 0) {
+      while (candidate >= 0 && pos - candidate <= windowSize && chainLeft > 0) {
         final limit = data.length - pos < maxMatch
             ? data.length - pos
             : maxMatch;
@@ -318,7 +316,9 @@ void _inflateHuffmanBlock(
       }
       final length =
           _lengthBase[lenIdx] +
-          (_lengthExtra[lenIdx] > 0 ? reader.readBits(_lengthExtra[lenIdx]) : 0);
+          (_lengthExtra[lenIdx] > 0
+              ? reader.readBits(_lengthExtra[lenIdx])
+              : 0);
 
       final distSym = distTable.decode(reader);
       if (distSym < 0 || distSym >= _distBase.length) {
@@ -389,28 +389,155 @@ void _inflateHuffmanBlock(
 // ---------------------------------------------------------------------------
 
 const List<int> _codeLenOrder = <int>[
-  16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15,
+  16,
+  17,
+  18,
+  0,
+  8,
+  7,
+  9,
+  6,
+  10,
+  5,
+  11,
+  4,
+  12,
+  3,
+  13,
+  2,
+  14,
+  1,
+  15,
 ];
 
 const List<int> _lengthBase = <int>[
-  3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31,
-  35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258,
+  3,
+  4,
+  5,
+  6,
+  7,
+  8,
+  9,
+  10,
+  11,
+  13,
+  15,
+  17,
+  19,
+  23,
+  27,
+  31,
+  35,
+  43,
+  51,
+  59,
+  67,
+  83,
+  99,
+  115,
+  131,
+  163,
+  195,
+  227,
+  258,
 ];
 
 const List<int> _lengthExtra = <int>[
-  0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2,
-  3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  0,
+  1,
+  1,
+  1,
+  1,
+  2,
+  2,
+  2,
+  2,
+  3,
+  3,
+  3,
+  3,
+  4,
+  4,
+  4,
+  4,
+  5,
+  5,
+  5,
+  5,
+  0,
 ];
 
 const List<int> _distBase = <int>[
-  1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193,
-  257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289,
-  16385, 24577,
+  1,
+  2,
+  3,
+  4,
+  5,
+  7,
+  9,
+  13,
+  17,
+  25,
+  33,
+  49,
+  65,
+  97,
+  129,
+  193,
+  257,
+  385,
+  513,
+  769,
+  1025,
+  1537,
+  2049,
+  3073,
+  4097,
+  6145,
+  8193,
+  12289,
+  16385,
+  24577,
 ];
 
 const List<int> _distExtra = <int>[
-  0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6,
-  7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13,
+  0,
+  0,
+  0,
+  0,
+  1,
+  1,
+  2,
+  2,
+  3,
+  3,
+  4,
+  4,
+  5,
+  5,
+  6,
+  6,
+  7,
+  7,
+  8,
+  8,
+  9,
+  9,
+  10,
+  10,
+  11,
+  11,
+  12,
+  12,
+  13,
+  13,
 ];
 
 final _HuffmanTable _fixedLitLenTable = _HuffmanTable.fromLengths(
@@ -494,7 +621,9 @@ class _SlidingWindow {
 
   int atDistance(int distance) {
     if (distance <= 0 || distance > _filled) {
-      throw FormatException('Invalid DEFLATE back-reference distance: $distance');
+      throw FormatException(
+        'Invalid DEFLATE back-reference distance: $distance',
+      );
     }
     return _buf[(_pos - distance) & (_size - 1)];
   }

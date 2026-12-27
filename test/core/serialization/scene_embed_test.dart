@@ -160,35 +160,49 @@ void main() {
   });
 
   group('PNG scene embedding (T5.01)', () {
-    test('embeds and extracts scene in PNG tEXt chunk and replaces duplicates', () {
-      final original = _buildTestScene();
-      final basePng = _minimalPng();
-      expect(hasEmbeddedSceneInPng(basePng), isFalse);
-      expect(() => sceneFromEmbeddedPng(basePng), throwsFormatException);
+    test(
+      'embeds and extracts scene in PNG tEXt chunk and replaces duplicates',
+      () {
+        final original = _buildTestScene();
+        final basePng = _minimalPng();
+        expect(hasEmbeddedSceneInPng(basePng), isFalse);
+        expect(() => sceneFromEmbeddedPng(basePng), throwsFormatException);
 
-      final embedded = embedSceneInPngBytes(basePng, original.toJsonString());
-      expect(hasEmbeddedSceneInPng(embedded), isTrue);
+        final embedded = embedSceneInPngBytes(basePng, original.toJsonString());
+        expect(hasEmbeddedSceneInPng(embedded), isTrue);
 
-      final restored = sceneFromEmbeddedPng(embedded);
-      expect(restored.elements.length, original.elements.length);
-      expect(restored.appState.viewBackgroundColor, '#fff9db');
-      expect(restored.files.containsKey('file-1'), isTrue);
-      expect(
-        (restored.elements[1] as ExcalidrawTextElement).text,
-        'Halo 🚀 日本語',
-      );
+        final restored = sceneFromEmbeddedPng(embedded);
+        expect(restored.elements.length, original.elements.length);
+        expect(restored.appState.viewBackgroundColor, '#fff9db');
+        expect(restored.files.containsKey('file-1'), isTrue);
+        expect(
+          (restored.elements[1] as ExcalidrawTextElement).text,
+          'Halo 🚀 日本語',
+        );
 
-      // Re-embedding replaces previous chunk instead of duplicating it.
-      final updated = Scene(
-        elements: <ExcalidrawElement>[
-          ExcalidrawEllipseElement(id: 'only-one', x: 0, y: 0, width: 50, height: 50),
-        ],
-      );
-      final reEmbedded = embedSceneInPngBytes(embedded, updated.toJsonString());
-      final restoredUpdated = sceneFromEmbeddedPng(reEmbedded);
-      expect(restoredUpdated.elements.map((e) => e.id).toList(), <String>['only-one']);
-      expect(reEmbedded.length, lessThan(embedded.length + 50));
-    });
+        // Re-embedding replaces previous chunk instead of duplicating it.
+        final updated = Scene(
+          elements: <ExcalidrawElement>[
+            ExcalidrawEllipseElement(
+              id: 'only-one',
+              x: 0,
+              y: 0,
+              width: 50,
+              height: 50,
+            ),
+          ],
+        );
+        final reEmbedded = embedSceneInPngBytes(
+          embedded,
+          updated.toJsonString(),
+        );
+        final restoredUpdated = sceneFromEmbeddedPng(reEmbedded);
+        expect(restoredUpdated.elements.map((e) => e.id).toList(), <String>[
+          'only-one',
+        ]);
+        expect(reEmbedded.length, lessThan(embedded.length + 50));
+      },
+    );
 
     test('decodes zTXt, iTXt, and legacy application/json PNG chunks', () {
       final rawJson = _buildTestScene().toJsonString();
@@ -224,39 +238,42 @@ void main() {
       expect(sceneFromEmbeddedPng(legacyPng).elements.length, 2);
     });
 
-    testWidgets('controller exportSvg/exportPng embedScene round-trips cleanly', (
-      tester,
-    ) async {
-      final source = MiDrawController(initialScene: _buildTestScene());
-      final target = MiDrawController();
-      addTearDown(source.dispose);
-      addTearDown(target.dispose);
+    testWidgets(
+      'controller exportSvg/exportPng embedScene round-trips cleanly',
+      (tester) async {
+        final source = MiDrawController(initialScene: _buildTestScene());
+        final target = MiDrawController();
+        addTearDown(source.dispose);
+        addTearDown(target.dispose);
 
-      // SVG round-trip
-      final svg = source.exportSvg(embedScene: true);
-      target.loadFromSvg(svg);
-      expect(target.scene.elements.length, 2);
-      expect(target.scene.appState.viewBackgroundColor, '#fff9db');
+        // SVG round-trip
+        final svg = source.exportSvg(embedScene: true);
+        target.loadFromSvg(svg);
+        expect(target.scene.elements.length, 2);
+        expect(target.scene.appState.viewBackgroundColor, '#fff9db');
 
-      // PNG round-trip + verify PNG remains decodable by Flutter image codec.
-      final png = await tester.runAsync(() => source.exportPng(embedScene: true));
-      expect(png, isNotNull);
-      final image = await tester.runAsync(() async {
-        final codec = await ui.instantiateImageCodec(png!);
-        final frame = await codec.getNextFrame();
-        codec.dispose();
-        return frame.image;
-      });
-      expect(image!.width, greaterThan(0));
-      expect(image.height, greaterThan(0));
-      image.dispose();
+        // PNG round-trip + verify PNG remains decodable by Flutter image codec.
+        final png = await tester.runAsync(
+          () => source.exportPng(embedScene: true),
+        );
+        expect(png, isNotNull);
+        final image = await tester.runAsync(() async {
+          final codec = await ui.instantiateImageCodec(png!);
+          final frame = await codec.getNextFrame();
+          codec.dispose();
+          return frame.image;
+        });
+        expect(image!.width, greaterThan(0));
+        expect(image.height, greaterThan(0));
+        image.dispose();
 
-      target.loadFromPng(png!);
-      expect(target.scene.elements.length, 2);
-      expect(
-        (target.scene.elements[1] as ExcalidrawTextElement).text,
-        'Halo 🚀 日本語',
-      );
-    });
+        target.loadFromPng(png!);
+        expect(target.scene.elements.length, 2);
+        expect(
+          (target.scene.elements[1] as ExcalidrawTextElement).text,
+          'Halo 🚀 日本語',
+        );
+      },
+    );
   });
 }

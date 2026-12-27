@@ -651,10 +651,7 @@ class MiDrawController extends ChangeNotifier {
     bool restoreLegacy = true,
     bool syncViewport = true,
   }) {
-    final loaded = sceneFromEmbeddedPng(
-      pngBytes,
-      restoreLegacy: restoreLegacy,
-    );
+    final loaded = sceneFromEmbeddedPng(pngBytes, restoreLegacy: restoreLegacy);
     loadScene(loaded, syncViewport: syncViewport);
   }
 

@@ -226,11 +226,7 @@ class ScenePainter extends CustomPainter {
     final bottomLeft = Offset(center.dx - half, center.dy + half);
     canvas
       ..drawLine(bottomLeft, topRight, paint)
-      ..drawLine(
-        topRight,
-        Offset(topRight.dx - half * 1.1, topRight.dy),
-        paint,
-      )
+      ..drawLine(topRight, Offset(topRight.dx - half * 1.1, topRight.dy), paint)
       ..drawLine(
         topRight,
         Offset(topRight.dx, topRight.dy + half * 1.1),

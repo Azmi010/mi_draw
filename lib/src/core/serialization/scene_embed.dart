@@ -25,7 +25,14 @@ const String excalidrawSvgPayloadEnd = '<!-- payload-end -->';
 
 /// PNG file signature (8 bytes).
 const List<int> _pngSignature = <int>[
-  0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+  0x89,
+  0x50,
+  0x4E,
+  0x47,
+  0x0D,
+  0x0A,
+  0x1A,
+  0x0A,
 ];
 
 /// Encodes [text] into Excalidraw's `EncodedData` JSON envelope matching
@@ -61,7 +68,9 @@ String encodeExcalidrawPayload(String text, {bool compress = true}) {
 String decodeExcalidrawPayload(String payloadJson) {
   final decoded = jsonDecode(payloadJson);
   if (decoded is! Map<String, Object?>) {
-    throw const FormatException('Excalidraw metadata payload must be a JSON object.');
+    throw const FormatException(
+      'Excalidraw metadata payload must be a JSON object.',
+    );
   }
 
   final encodedValue = decoded['encoded'];
@@ -69,7 +78,9 @@ String decodeExcalidrawPayload(String payloadJson) {
     return payloadJson;
   }
   if (encodedValue is! String) {
-    throw const FormatException('Missing string "encoded" field in Excalidraw payload.');
+    throw const FormatException(
+      'Missing string "encoded" field in Excalidraw payload.',
+    );
   }
 
   final encoding = decoded['encoding'];
@@ -152,7 +163,9 @@ String? extractSceneJsonFromSvg(String svg) {
 Scene sceneFromEmbeddedSvg(String svg, {bool restoreLegacy = true}) {
   final sceneJson = extractSceneJsonFromSvg(svg);
   if (sceneJson == null) {
-    throw const FormatException('SVG does not contain an embedded Excalidraw scene.');
+    throw const FormatException(
+      'SVG does not contain an embedded Excalidraw scene.',
+    );
   }
   return restoreLegacy
       ? SceneRestore.restoreSceneFromJsonString(sceneJson)
@@ -182,9 +195,18 @@ Uint8List embedSceneInPngBytes(
   final chunkData = Uint8List(keywordBytes.length + 1 + valueBytes.length)
     ..setRange(0, keywordBytes.length, keywordBytes)
     ..[keywordBytes.length] = 0
-    ..setRange(keywordBytes.length + 1, keywordBytes.length + 1 + valueBytes.length, valueBytes);
+    ..setRange(
+      keywordBytes.length + 1,
+      keywordBytes.length + 1 + valueBytes.length,
+      valueBytes,
+    );
 
-  final newChunk = _buildPngChunk(const <int>[0x74, 0x45, 0x58, 0x74], chunkData);
+  final newChunk = _buildPngChunk(const <int>[
+    0x74,
+    0x45,
+    0x58,
+    0x74,
+  ], chunkData);
 
   final out = BytesBuilder(copy: false)..add(_pngSignature);
   var offset = _pngSignature.length;
@@ -251,7 +273,11 @@ String? extractSceneJsonFromPngBytes(Uint8List pngBytes) {
 
     final type = _readChunkType(pngBytes, offset + 4);
     if (type == 'tEXt' || type == 'zTXt' || type == 'iTXt') {
-      final chunkView = Uint8List.sublistView(pngBytes, dataStart, dataStart + length);
+      final chunkView = Uint8List.sublistView(
+        pngBytes,
+        dataStart,
+        dataStart + length,
+      );
       final extracted = _extractTextChunkPayload(type, chunkView);
       if (extracted != null) {
         return extracted;
@@ -273,7 +299,9 @@ String? extractSceneJsonFromPngBytes(Uint8List pngBytes) {
 Scene sceneFromEmbeddedPng(Uint8List pngBytes, {bool restoreLegacy = true}) {
   final sceneJson = extractSceneJsonFromPngBytes(pngBytes);
   if (sceneJson == null) {
-    throw const FormatException('PNG does not contain an embedded Excalidraw scene.');
+    throw const FormatException(
+      'PNG does not contain an embedded Excalidraw scene.',
+    );
   }
   return restoreLegacy
       ? SceneRestore.restoreSceneFromJsonString(sceneJson)
@@ -300,7 +328,11 @@ bool _isExcalidrawTextChunk(
   if (type != 'tEXt' && type != 'zTXt' && type != 'iTXt') {
     return false;
   }
-  final chunkView = Uint8List.sublistView(pngBytes, dataStart, dataStart + length);
+  final chunkView = Uint8List.sublistView(
+    pngBytes,
+    dataStart,
+    dataStart + length,
+  );
   final nullIdx = chunkView.indexOf(0);
   if (nullIdx <= 0) return false;
   final keyword = latin1.decode(chunkView.sublist(0, nullIdx));
@@ -324,7 +356,9 @@ String? _extractTextChunkPayload(String type, Uint8List chunkData) {
     if (nullIdx + 2 > chunkData.length) return null;
     final compressionMethod = chunkData[nullIdx + 1];
     if (compressionMethod != 0) {
-      throw FormatException('Unsupported PNG zTXt compression method: $compressionMethod');
+      throw FormatException(
+        'Unsupported PNG zTXt compression method: $compressionMethod',
+      );
     }
     final inflated = zlibDecode(chunkData.sublist(nullIdx + 2));
     final text = latin1.decode(inflated);
@@ -342,7 +376,9 @@ String? _extractTextChunkPayload(String type, Uint8List chunkData) {
   final payloadBytes = chunkData.sublist(pos + 1);
   if (compressionFlag == 1) {
     if (compressionMethod != 0) {
-      throw FormatException('Unsupported PNG iTXt compression method: $compressionMethod');
+      throw FormatException(
+        'Unsupported PNG iTXt compression method: $compressionMethod',
+      );
     }
     final inflated = zlibDecode(payloadBytes);
     return decodeExcalidrawPayload(utf8.decode(inflated));

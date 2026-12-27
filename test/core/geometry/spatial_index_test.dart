@@ -81,30 +81,39 @@ void main() {
       expect(wide, equals(<int>[0, 1, 2, 3, 4]));
     });
 
-    test('ShapeCache caches and invalidates SceneRenderIndex by list identity', () {
-      final cache = ShapeCache();
-      final elements = <ExcalidrawElement>[
-        ExcalidrawRectangleElement(id: 'r1', x: 0, y: 0, width: 50, height: 50),
-        ExcalidrawRectangleElement(
-          id: 'r2',
-          x: 2000,
-          y: 2000,
-          width: 50,
-          height: 50,
-        ),
-      ];
+    test(
+      'ShapeCache caches and invalidates SceneRenderIndex by list identity',
+      () {
+        final cache = ShapeCache();
+        final elements = <ExcalidrawElement>[
+          ExcalidrawRectangleElement(
+            id: 'r1',
+            x: 0,
+            y: 0,
+            width: 50,
+            height: 50,
+          ),
+          ExcalidrawRectangleElement(
+            id: 'r2',
+            x: 2000,
+            y: 2000,
+            width: 50,
+            height: 50,
+          ),
+        ];
 
-      final first = cache.renderIndexFor(elements);
-      final second = cache.renderIndexFor(elements);
-      expect(identical(first, second), isTrue);
+        final first = cache.renderIndexFor(elements);
+        final second = cache.renderIndexFor(elements);
+        expect(identical(first, second), isTrue);
 
-      cache.invalidateElement('r1');
-      final afterInvalidate = cache.renderIndexFor(elements);
-      expect(identical(first, afterInvalidate), isFalse);
+        cache.invalidateElement('r1');
+        final afterInvalidate = cache.renderIndexFor(elements);
+        expect(identical(first, afterInvalidate), isFalse);
 
-      final updated = <ExcalidrawElement>[...elements];
-      final afterNewList = cache.renderIndexFor(updated);
-      expect(identical(afterInvalidate, afterNewList), isFalse);
-    });
+        final updated = <ExcalidrawElement>[...elements];
+        final afterNewList = cache.renderIndexFor(updated);
+        expect(identical(afterInvalidate, afterNewList), isFalse);
+      },
+    );
   });
 }

@@ -119,9 +119,7 @@ class SpatialIndex {
       for (var i = 0; i < _itemCount; i++) {
         result.add(i);
       }
-      return result.length == _itemCount
-          ? result
-          : (result..sort());
+      return result.length == _itemCount ? result : (result..sort());
     }
 
     for (var cy = minCellY; cy <= maxCellY; cy++) {

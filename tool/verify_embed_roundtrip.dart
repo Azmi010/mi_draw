@@ -6,8 +6,8 @@ import 'package:mi_draw/src/core/serialization/scene_embed.dart';
 /// Manual verification helper for T5.01 (real Excalidraw PNG/SVG round-trip).
 ///
 /// Usage:
-///   dart run tool/verify_embed_roundtrip.dart export <out_dir>
-///   dart run tool/verify_embed_roundtrip.dart inspect <file.excalidraw.png|svg>
+///   dart run tool/verify_embed_roundtrip.dart export `<out_dir>`
+///   dart run tool/verify_embed_roundtrip.dart inspect `<file.excalidraw.png|svg>`
 void main(List<String> args) {
   if (args.isEmpty) {
     _printUsage();
@@ -143,10 +143,11 @@ void _exportSamples(Directory outDir) {
   final pngFile = File('${outDir.path}/sample_midraw.excalidraw.png')
     ..writeAsBytesSync(embeddedPng);
 
-  stdout.writeln('Generated samples:');
-  stdout.writeln('  SVG: ${svgFile.path}');
-  stdout.writeln('  PNG: ${pngFile.path}');
-  stdout.writeln('Drag & drop both files into https://excalidraw.com to verify.');
+  stdout
+    ..writeln('Generated samples:')
+    ..writeln('  SVG: ${svgFile.path}')
+    ..writeln('  PNG: ${pngFile.path}')
+    ..writeln('Drag & drop both files into https://excalidraw.com to verify.');
 }
 
 void _inspectFile(File file) {
@@ -163,7 +164,9 @@ void _inspectFile(File file) {
   } else if (lower.endsWith('.png')) {
     extracted = extractSceneJsonFromPngBytes(file.readAsBytesSync());
   } else {
-    stderr.writeln('Unsupported extension (expected .svg or .png): ${file.path}');
+    stderr.writeln(
+      'Unsupported extension (expected .svg or .png): ${file.path}',
+    );
     exitCode = 64;
     return;
   }
@@ -176,7 +179,8 @@ void _inspectFile(File file) {
 
   final decoded = jsonDecode(extracted) as Map<String, Object?>;
   final elements = decoded['elements'] as List<Object?>? ?? const <Object?>[];
-  final files = decoded['files'] as Map<String, Object?>? ?? const <String, Object?>{};
+  final files =
+      decoded['files'] as Map<String, Object?>? ?? const <String, Object?>{};
   final types = <String, int>{};
   for (final item in elements) {
     if (item is Map<String, Object?>) {
@@ -185,9 +189,10 @@ void _inspectFile(File file) {
     }
   }
 
-  stdout.writeln('OK: embedded scene decoded from ${file.path}');
-  stdout.writeln('  version : ${decoded['version']}');
-  stdout.writeln('  source  : ${decoded['source']}');
-  stdout.writeln('  elements: ${elements.length} $types');
-  stdout.writeln('  files   : ${files.length}');
+  stdout
+    ..writeln('OK: embedded scene decoded from ${file.path}')
+    ..writeln('  version : ${decoded['version']}')
+    ..writeln('  source  : ${decoded['source']}')
+    ..writeln('  elements: ${elements.length} $types')
+    ..writeln('  files   : ${files.length}');
 }

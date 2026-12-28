@@ -204,10 +204,11 @@ class SceneRestore {
     // Legacy isSidebarDocked -> defaultSidebarDockedPreference (after defaults).
     if (app.containsKey('isSidebarDocked') ||
         app.containsKey('defaultSidebarDockedPreference')) {
-      final docked =
-          (app['isSidebarDocked'] as bool?) ??
-          (app['defaultSidebarDockedPreference'] as bool?) ??
-          false;
+      final rawDocked = app['isSidebarDocked'];
+      final rawPref = app['defaultSidebarDockedPreference'];
+      final docked = rawDocked is bool
+          ? rawDocked
+          : (rawPref is bool && rawPref);
       out['defaultSidebarDockedPreference'] = docked;
     }
 
@@ -221,7 +222,7 @@ class SceneRestore {
       out['activeTool'] = <String, Object?>{
         'type': validType,
         'customType': null,
-        'locked': (rawTool['locked'] as bool?) ?? false,
+        'locked': rawTool['locked'] == true,
         'lastActiveTool': null,
       };
     }
@@ -277,7 +278,8 @@ class SceneRestore {
       }
 
       final migrated = _restoreSingleElement(raw, nextId);
-      var id = migrated['id'] as String?;
+      final rawMigratedId = migrated['id'];
+      var id = rawMigratedId is String ? rawMigratedId : null;
       if (id != null && seenIds.contains(id)) {
         id = 'dup-${nextId()}';
         migrated['id'] = id;
@@ -334,7 +336,8 @@ class SceneRestore {
           if (b is! Map) {
             continue;
           }
-          final bid = b['id'] as String?;
+          final rawBid = b['id'];
+          final bid = rawBid is String ? rawBid : null;
           if (bid == null || seenBound.contains(bid)) {
             continue;
           }
@@ -371,23 +374,29 @@ class SceneRestore {
       // 4. Repair extreme self-bound elbow arrows (|coord| > 1e6).
       if (el['type'] == 'arrow' && el['elbowed'] == true) {
         final pts = el['points']! as List<Object?>;
-        final sb = el['startBinding'] as Map<String, Object?>?;
-        final eb = el['endBinding'] as Map<String, Object?>?;
+        final rawSb = el['startBinding'];
+        final rawEb = el['endBinding'];
+        final sb = rawSb is Map<String, Object?> ? rawSb : null;
+        final eb = rawEb is Map<String, Object?> ? rawEb : null;
         if (sb != null &&
             eb != null &&
             sb['elementId'] == eb['elementId'] &&
             pts.length > 1 &&
             pts.any((p) {
-              final pair = p! as List<Object?>;
-              return (pair[0]! as num).abs() > 1e6 ||
-                  (pair[1]! as num).abs() > 1e6;
+              if (p is! List || p.length < 2) {
+                return false;
+              }
+              final px = p[0];
+              final py = p[1];
+              return (px is num && px.abs() > 1e6) ||
+                  (py is num && py.abs() > 1e6);
             })) {
           final bound = byId[sb['elementId']];
           if (bound != null) {
-            final bw = (bound['width']! as num).toDouble();
-            final bh = (bound['height']! as num).toDouble();
-            el['x'] = (bound['x']! as num).toDouble() + bw / 2;
-            el['y'] = (bound['y']! as num).toDouble() - 5;
+            final bw = parseJsonDouble(bound['width']);
+            final bh = parseJsonDouble(bound['height']);
+            el['x'] = parseJsonDouble(bound['x']) + bw / 2;
+            el['y'] = parseJsonDouble(bound['y']) - 5;
             el['width'] = bw;
             el['height'] = bh;
             el['points'] = <List<double>>[
@@ -409,7 +418,8 @@ class SceneRestore {
     int Function() nextSeedId,
   ) {
     final el = Map<String, Object?>.from(input);
-    final type = el['type'] as String?;
+    final rawType = el['type'];
+    final type = rawType is String ? rawType : null;
 
     switch (type) {
       case 'text':
@@ -562,13 +572,22 @@ class SceneRestore {
         <double>[w, h],
       ];
     } else {
-      pts = rawPts.map((p) {
-        final pair = p as List<Object?>;
-        return <double>[
-          (pair[0]! as num).toDouble(),
-          (pair[1]! as num).toDouble(),
-        ];
-      }).toList();
+      final parsedPts = <List<double>>[];
+      for (final p in rawPts) {
+        if (p is List && p.length >= 2) {
+          final px = p[0];
+          final py = p[1];
+          if (px is num && py is num && px.isFinite && py.isFinite) {
+            parsedPts.add(<double>[px.toDouble(), py.toDouble()]);
+          }
+        }
+      }
+      pts = parsedPts.length >= 2
+          ? parsedPts
+          : <List<double>>[
+              <double>[0, 0],
+              <double>[w, h],
+            ];
     }
 
     if (pts[0][0] != 0.0 || pts[0][1] != 0.0) {
@@ -595,7 +614,8 @@ class SceneRestore {
     Map<String, Object?> extra,
     int Function() nextSeedId,
   ) {
-    final type = (extra['type'] ?? raw['type'])! as String;
+    final rawType = extra['type'] ?? raw['type'];
+    final type = rawType is String && rawType.isNotEmpty ? rawType : 'unknown';
     var x = parseJsonDouble(extra['x'] ?? raw['x']);
     var y = parseJsonDouble(extra['y'] ?? raw['y']);
     var width = parseJsonDouble(extra['width'] ?? raw['width']);
@@ -674,7 +694,7 @@ class SceneRestore {
     final focus = parseJsonDouble(map['focus']);
     if (el['elbowed'] == true) {
       final fp = map['fixedPoint'];
-      if (fp is List && fp.length >= 2) {
+      if (fp is List && fp.length >= 2 && fp[0] is num && fp[1] is num) {
         var rx = (fp[0]! as num).toDouble();
         var ry = (fp[1]! as num).toDouble();
         if ((rx - 0.5).abs() < 0.0001) {

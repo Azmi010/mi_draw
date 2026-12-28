@@ -1,6 +1,6 @@
 # Corpus Coverage Matrix (`test/fixtures/`)
 
-Reference corpus of **32 `.excalidraw` scenes** and **1 `.excalidrawlib` library** for round-trip, oracle geometry, and export validation against Excalidraw `v0.18.1`.
+Reference corpus of **36 `.excalidraw` scenes** and **1 `.excalidrawlib` library** for round-trip, oracle geometry, and export validation against Excalidraw `v0.18.1`.
 
 ## Coverage Summary
 
@@ -51,6 +51,10 @@ Reference corpus of **32 `.excalidraw` scenes** and **1 `.excalidrawlib` library
 | 30 | `30_extreme_sizes_and_edge_cases.excalidraw` | `rectangle`, `line`, `text` | 1×1 element, zero-width/height lines, large coords, empty text |
 | 31 | `31_unicode_rtl_and_multiline.excalidraw` | `text` | RTL Arabic + LTR mixed text, Unicode math/quotes/XML chars |
 | 32 | `32_stress_200_elements.excalidraw` | `rectangle`, `ellipse`, `diamond`, `line`, `text` | 200 mixed elements batch stress fixture |
+| 33 | `33_arrow_elbow_segments_and_labels.excalidraw` | `rectangle`, `diamond`, `arrow` | Elbow arrow with `fixedSegments`, mixed arrowheads (`bar`/`triangle`/`dot`/`diamond`), dashed curve arrow |
+| 34 | `34_frames_nested_groups_and_zorder.excalidraw` | `frame`, `rectangle`, `ellipse`, `diamond` | Multiple frames with nested `groupIds`, cross-group fractional indices, mixed fills & opacity |
+| 35 | `35_future_unknown_elements_and_fields.excalidraw` | `rectangle`, `future_chart` | Future unknown element type, unknown `appState` option, custom element property preservation |
+| 36 | `36_rotated_multi_shapes_and_dashed_fills.excalidraw` | `rectangle`, `ellipse`, `diamond`, `line` | Rotated negative-coord shapes with `dashed`/`dotted` strokes, all fill patterns, high roughness (`2`) |
 | — | `library_basic.excalidrawlib` | `rectangle`, `ellipse` | `.excalidrawlib` v2 library fixture |
 
 ## Regenerating Oracle Outputs

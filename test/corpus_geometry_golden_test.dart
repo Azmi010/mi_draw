@@ -47,8 +47,8 @@ void main() {
         ..sort((a, b) => a.path.compareTo(b.path));
 
   group('Corpus geometry golden tests (T1.39)', () {
-    test('covers all 32 corpus fixtures', () {
-      expect(corpusFiles.length, greaterThanOrEqualTo(32));
+    test('covers all 36 corpus fixtures', () {
+      expect(corpusFiles.length, greaterThanOrEqualTo(36));
     });
 
     for (final fixtureFile in corpusFiles) {
@@ -70,10 +70,21 @@ void main() {
           for (final element in scene.elements) element.id: element,
         };
 
+        final oracleIds = <String>{
+          for (final e in oracle.elements)
+            if (!e.isDeleted) e.id,
+        };
         final nonDeletedElements = scene.elements
             .where((e) => !e.isDeleted)
             .toList();
-        expect(nonDeletedElements.length, oracle.nonDeletedCount);
+        // Opaque future element types are preserved by mi_draw (PRD §11) even
+        // when Excalidraw v0.18.1 drops them from oracle output.
+        final oracleMatchedElements = nonDeletedElements
+            .where(
+              (e) => e is! ExcalidrawOpaqueElement || oracleIds.contains(e.id),
+            )
+            .toList();
+        expect(oracleMatchedElements.length, oracle.nonDeletedCount);
 
         var hasLinearOrArrowBoundText = false;
 
@@ -180,8 +191,8 @@ void main() {
         }
 
         // 4. Scene bounds (when not affected by multi-point linear/arrow label)
-        if (nonDeletedElements.isNotEmpty && !hasLinearOrArrowBoundText) {
-          final sceneBounds = getCommonBounds(nonDeletedElements);
+        if (oracleMatchedElements.isNotEmpty && !hasLinearOrArrowBoundText) {
+          final sceneBounds = getCommonBounds(oracleMatchedElements);
           expect(
             sceneBounds.toList(),
             matchesOracleBounds(oracle.sceneBounds),

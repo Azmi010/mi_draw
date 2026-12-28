@@ -13,6 +13,21 @@ import 'rough_types.dart';
 
 const double _defaultProportionalRadius = 0.25;
 const double _defaultAdaptiveRadius = 32;
+const double _lineConfirmThreshold = 8;
+
+/// Returns `true` when [points] form a closed loop, matching Excalidraw
+/// `v0.18.1` `isPathALoop`.
+bool isPathALoop(List<Point2D> points, {double zoomValue = 1}) {
+  if (points.length < 3) {
+    return false;
+  }
+  final first = points.first;
+  final last = points.last;
+  final dx = first.x - last.x;
+  final dy = first.y - last.y;
+  final distance = math.sqrt(dx * dx + dy * dy);
+  return distance <= _lineConfirmThreshold / zoomValue;
+}
 
 /// Computes the corner radius for a shape dimension [x] and [roundness],
 /// matching Excalidraw `v0.18.1` `getCornerRadius`.
@@ -77,10 +92,16 @@ RoughOptions generateRoughOptions(
 }) {
   final isNonSolidStroke = element.strokeStyle != StrokeStyle.solid;
   final adjustedRoughness = adjustRoughness(element);
-  final hasFill =
-      element is! ExcalidrawArrowElement &&
+  final hasFill = switch (element) {
+    ExcalidrawArrowElement() => false,
+    ExcalidrawLineElement() =>
+      isPathALoop(element.points) &&
+          element.backgroundColor.isNotEmpty &&
+          element.backgroundColor != 'transparent',
+    _ =>
       element.backgroundColor.isNotEmpty &&
-      element.backgroundColor != 'transparent';
+          element.backgroundColor != 'transparent',
+  };
 
   return RoughOptions(
     seed: element.seed,
@@ -124,7 +145,9 @@ List<Drawable> generateElementDrawables(
         'M $r 0 L ${w - r} 0 Q $w 0, $w $r L $w ${h - r} '
         'Q $w $h, ${w - r} $h L $r $h Q 0 $h, 0 ${h - r} '
         'L 0 $r Q 0 0, $r 0';
-    return <Drawable>[generator.path(d, options)];
+    return <Drawable>[
+      generator.path(d, generateRoughOptions(element, continuousPath: true)),
+    ];
   }
 
   if (element is ExcalidrawEllipseElement) {
@@ -178,7 +201,9 @@ List<Drawable> generateElementDrawables(
         'L ${topX - vRad} ${topY + hRad} '
         'C $topX $topY, $topX $topY, '
         '${topX + vRad} ${topY + hRad}';
-    return <Drawable>[generator.path(d, options)];
+    return <Drawable>[
+      generator.path(d, generateRoughOptions(element, continuousPath: true)),
+    ];
   }
 
   if (element is ExcalidrawLinearElement) {
@@ -187,9 +212,14 @@ List<Drawable> generateElementDrawables(
         : const <Point2D>[Point2D(0, 0)];
     final drawables = <Drawable>[
       if (element is ExcalidrawArrowElement && (element.elbowed ?? false))
-        generator.path(generateElbowArrowShape(points), options)
+        generator.path(
+          generateElbowArrowShape(points),
+          generateRoughOptions(element, continuousPath: true),
+        )
       else if (element.roundness != null)
         generator.curve(points, options)
+      else if (options.fill != null)
+        generator.polygon(points, options)
       else
         generator.linearPath(points, options),
     ];

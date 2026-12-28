@@ -101,11 +101,12 @@ Mean total time decreased by 80.2% on Android, 60.7% on iOS, and 57.7% on Chrome
 
 | Platform / Device | Phase | `cacheEntries` | `build p50 / p95 / max (ms)` | `raster p50 / p95 / max (ms)` | `total mean / p50 / p95 / max (ms)` | `total >16.67 ms` |
 |---|---|---:|---|---|---|---:|
+| **Android** (`--profile`) | Cold sweep | `0` | `5.779 / 11.049 / 32.068` | `3.598 / 13.473 / 19.480` | `15.489 / 11.745 / 32.102 / 132.263` | `20 / 90` (`22.22%`) |
+| **Android** (`--profile`) | Warm sweep | `40` | `5.903 / 7.963 / 11.992` | `3.778 / 6.393 / 8.773` | `11.547 / 11.183 / 14.811 / 17.393` | `1 / 90` (`1.11%`) |
 | **Web** (`Microsoft Edge`) | Cold sweep | `56` | `6.600 / 7.701 / 8.600` | `1.000 / 1.301 / 2.401` | `8.032 / 8.000 / 9.500 / 10.500` | `0 / 90` (`0.0%`) |
 | **Web** (`Microsoft Edge`) | Warm sweep | `56` | `6.100 / 8.300 / 8.799` | `0.899 / 1.200 / 1.500` | `7.495 / 7.400 / 9.801 / 10.399` | `0 / 90` (`0.0%`) |
 
-*(Note: Android `--profile` run for `T5.02` was skipped/cancelled after duplicate `GradleDaemon 9.5.0` builds hung.)*
-
 **Analysis (`NFR-01`):**
+- On **Android (`--profile`)**, the 2,000-element `MiDrawCanvas` warm sweep stays comfortably under the 60 fps (`16.67 ms`) budget with `build p95 = 7.963 ms` (`0%` over budget), `raster p95 = 6.393 ms` (`0%` over budget), and `total p50 = 11.183 ms` / `p95 = 14.811 ms` (`1 / 90`, `1.11%` over budget, `max = 17.393 ms`). The cold sweep hits `total p50 = 11.745 ms` (`20 / 90` over budget) due to first-time cache misses.
 - On **Web (Edge)**, the 2,000-element `MiDrawCanvas` editor maintains **`0 / 90` (`0.0%`) frames over `16.67 ms`** in both cold (`p95 = 9.500 ms`, `max = 10.500 ms`) and warm (`p95 = 9.801 ms`, `max = 10.399 ms`) sweeps — comfortably within the 60 fps budget.
 - On Dart VM, raw float array scanning is slightly faster than grid hashing for 2,000 simple rects (`0.009 ms` vs `0.074 ms`), but both are negligible (`< 0.5%` of a frame); the main runtime win in `ScenePainter` comes from caching `sortedElements`, `framesById`, and expanded `cullingBounds` per scene snapshot inside `SceneRenderIndex`.

@@ -64,6 +64,7 @@ class MiDrawZoomControls extends StatelessWidget {
             ),
             Semantics(
               button: true,
+              excludeSemantics: true,
               label: 'Reset zoom ($zoomPercent%)',
               child: Tooltip(
                 message: 'Reset zoom (100%)',
@@ -143,6 +144,8 @@ class _ZoomIconButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Semantics(
     button: true,
+    enabled: onPressed != null,
+    excludeSemantics: true,
     label: semanticLabel,
     child: IconButton(
       tooltip: tooltip,

@@ -343,6 +343,7 @@ class _ColorSwatchButton extends StatelessWidget {
       button: true,
       selected: selected,
       enabled: !disabled,
+      excludeSemantics: true,
       label: semanticLabel,
       child: Tooltip(
         message: colorValue,
@@ -417,8 +418,16 @@ class _CustomHexBar extends StatelessWidget {
                 padding: const EdgeInsets.symmetric(horizontal: 8),
               ),
               segments: const <ButtonSegment<bool>>[
-                ButtonSegment<bool>(value: false, label: Text('S')),
-                ButtonSegment<bool>(value: true, label: Text('B')),
+                ButtonSegment<bool>(
+                  value: false,
+                  tooltip: 'Stroke hex',
+                  label: Text('S', semanticsLabel: 'Stroke hex'),
+                ),
+                ButtonSegment<bool>(
+                  value: true,
+                  tooltip: 'Background hex',
+                  label: Text('B', semanticsLabel: 'Background hex'),
+                ),
               ],
               selected: <bool>{editingBackground},
               onSelectionChanged: disabled
@@ -427,20 +436,25 @@ class _CustomHexBar extends StatelessWidget {
             ),
             const SizedBox(width: 6),
             Expanded(
-              child: TextField(
-                controller: controller,
-                enabled: !disabled,
-                onChanged: (_) => onChanged(),
-                onSubmitted: (_) => onApply(),
-                style: const TextStyle(fontSize: 12),
-                decoration: const InputDecoration(
-                  isDense: true,
-                  hintText: '#1e1e1e',
-                  contentPadding: EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 10,
+              child: Semantics(
+                label: editingBackground
+                    ? 'Background hex color'
+                    : 'Stroke hex color',
+                child: TextField(
+                  controller: controller,
+                  enabled: !disabled,
+                  onChanged: (_) => onChanged(),
+                  onSubmitted: (_) => onApply(),
+                  style: const TextStyle(fontSize: 12),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    hintText: '#1e1e1e',
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 10,
+                    ),
+                    border: OutlineInputBorder(),
                   ),
-                  border: OutlineInputBorder(),
                 ),
               ),
             ),

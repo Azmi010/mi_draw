@@ -431,6 +431,7 @@ class _StyleOptionButton extends StatelessWidget {
       button: true,
       selected: selected,
       enabled: !disabled,
+      excludeSemantics: true,
       label: semanticLabel,
       child: Tooltip(
         message: tooltip,

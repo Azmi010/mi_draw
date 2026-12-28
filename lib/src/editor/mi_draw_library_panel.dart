@@ -187,8 +187,7 @@ class MiDrawLibraryPanel extends StatelessWidget {
             key: const Key('mi_draw_library_import'),
             tooltip: 'Import .excalidrawlib',
             icon: const Icon(Icons.file_upload_outlined, size: 18),
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             onPressed: onImportPressed,
           ),
         if (onExportPressed != null)
@@ -196,8 +195,7 @@ class MiDrawLibraryPanel extends StatelessWidget {
             key: const Key('mi_draw_library_export'),
             tooltip: 'Export .excalidrawlib',
             icon: const Icon(Icons.file_download_outlined, size: 18),
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             onPressed: count > 0 ? onExportPressed : null,
           ),
         if (onClose != null)
@@ -205,8 +203,7 @@ class MiDrawLibraryPanel extends StatelessWidget {
             key: const Key('mi_draw_library_close'),
             tooltip: 'Close library',
             icon: const Icon(Icons.close, size: 18),
-            visualDensity: VisualDensity.compact,
-            constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
             onPressed: onClose,
           ),
       ],
@@ -236,69 +233,81 @@ class _LibraryItemTile extends StatelessWidget {
         ? item.name!.trim()
         : 'Library item';
 
-    return Semantics(
-      button: !disabled,
-      label: 'Insert $label',
-      child: Tooltip(
-        message: label,
-        child: Material(
-          key: Key('mi_draw_library_item_${item.id}'),
-          color: colorScheme.surfaceContainerLowest,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(10),
-            side: BorderSide(color: colorScheme.outlineVariant),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: disabled ? null : onTap,
-            child: Stack(
-              fit: StackFit.expand,
-              children: <Widget>[
-                Padding(
-                  padding: const EdgeInsets.all(6),
-                  child: _LibraryItemThumbnail(item: item, theme: theme),
+    return Material(
+      key: Key('mi_draw_library_item_${item.id}'),
+      color: colorScheme.surfaceContainerLowest,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: BorderSide(color: colorScheme.outlineVariant),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          Semantics(
+            button: true,
+            enabled: !disabled,
+            label: 'Insert $label',
+            excludeSemantics: true,
+            child: Tooltip(
+              message: label,
+              child: InkWell(
+                onTap: disabled ? null : onTap,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: <Widget>[
+                    Padding(
+                      padding: const EdgeInsets.all(6),
+                      child: _LibraryItemThumbnail(item: item, theme: theme),
+                    ),
+                    if (item.name != null && item.name!.trim().isNotEmpty)
+                      Positioned(
+                        left: 4,
+                        right: 4,
+                        bottom: 2,
+                        child: Text(
+                          item.name!.trim(),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 9,
+                            color: colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
-                if (item.name != null && item.name!.trim().isNotEmpty)
-                  Positioned(
-                    left: 4,
-                    right: 4,
-                    bottom: 2,
-                    child: Text(
-                      item.name!.trim(),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 9,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                    ),
-                  ),
-                if (onRemove != null)
-                  Positioned(
-                    top: 0,
-                    right: 0,
-                    child: IconButton(
-                      key: Key('mi_draw_library_remove_${item.id}'),
-                      tooltip: 'Remove $label',
-                      icon: Icon(
-                        Icons.close,
-                        size: 13,
-                        color: colorScheme.onSurfaceVariant,
-                      ),
-                      padding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 22,
-                        minHeight: 22,
-                      ),
-                      onPressed: onRemove,
-                    ),
-                  ),
-              ],
+              ),
             ),
           ),
-        ),
+          if (onRemove != null)
+            Positioned(
+              top: 0,
+              right: 0,
+              child: Semantics(
+                button: true,
+                excludeSemantics: true,
+                label: 'Remove $label',
+                child: IconButton(
+                  key: Key('mi_draw_library_remove_${item.id}'),
+                  tooltip: 'Remove $label',
+                  icon: Icon(
+                    Icons.close,
+                    size: 14,
+                    color: colorScheme.onSurfaceVariant,
+                  ),
+                  padding: EdgeInsets.zero,
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 32,
+                    minHeight: 32,
+                  ),
+                  onPressed: onRemove,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

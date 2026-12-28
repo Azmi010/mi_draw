@@ -397,6 +397,7 @@ class _ToolbarButton extends StatelessWidget {
       button: true,
       selected: selected,
       enabled: enabled,
+      excludeSemantics: true,
       label: semanticLabel,
       child: Tooltip(
         message: tooltip,

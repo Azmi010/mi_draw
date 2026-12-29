@@ -4,40 +4,36 @@ import 'package:material_ui/material_ui.dart';
 import 'package:mi_draw/mi_draw.dart';
 
 void main() {
-  testWidgets('renders MiDrawCanvas and supports pan gesture in hand tool', (
-    tester,
-  ) async {
+  testWidgets(
+    'renders built-in menu, toolbar, and zoom controls without Stack',
+    (tester) async {
+      await tester.pumpWidget(const MyApp());
+
+      expect(find.byType(MiDrawCanvas), findsOneWidget);
+      expect(find.byType(MiDrawMenuButton), findsOneWidget);
+      expect(find.byType(MiDrawMobileToolbar), findsOneWidget);
+      expect(find.byType(MiDrawZoomControls), findsOneWidget);
+      expect(find.text('100%'), findsOneWidget);
+
+      await tester.drag(find.byType(MiDrawCanvas), const Offset(50, 30));
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('draws rectangle from built-in toolbar', (tester) async {
     await tester.pumpWidget(const MyApp());
 
-    expect(find.text('mi_draw editor'), findsOneWidget);
-    expect(find.byType(MiDrawCanvas), findsOneWidget);
-    expect(find.textContaining('zoom: 100%'), findsOneWidget);
-
-    await tester.drag(find.byType(MiDrawCanvas), const Offset(50, 30));
+    await tester.tap(find.byTooltip('Rectangle'));
     await tester.pump();
 
-    expect(find.textContaining('scroll: (50, 30)'), findsOneWidget);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('draws rectangle from toolbar and increments elements count', (
-    tester,
-  ) async {
-    await tester.pumpWidget(const MyApp());
-    expect(find.textContaining('elements: 10'), findsOneWidget);
-
-    await tester.tap(find.byIcon(Icons.crop_square));
-    await tester.pump();
-
-    final g = await tester.startGesture(const Offset(120, 180));
+    final g = await tester.startGesture(const Offset(240, 260));
     await tester.pump(const Duration(milliseconds: 60));
     await g.moveBy(const Offset(90, 60));
     await tester.pump();
     await g.up();
     await tester.pump();
 
-    expect(find.textContaining('elements: 11'), findsOneWidget);
-    expect(find.textContaining('tool: selection'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -45,17 +41,16 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(const MyApp());
-    expect(find.textContaining('elements: 10'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.arrow_right_alt));
+    await tester.tap(find.byTooltip('Arrow'));
     await tester.pump();
 
-    await tester.tapAt(const Offset(100, 200));
+    await tester.tapAt(const Offset(240, 280));
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.text('Multi-titik: 1 titik'), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 350));
-    await tester.tapAt(const Offset(220, 200));
+    await tester.tapAt(const Offset(360, 280));
     await tester.pump(const Duration(milliseconds: 60));
     expect(find.text('Multi-titik: 2 titik'), findsOneWidget);
 
@@ -63,7 +58,6 @@ void main() {
     await tester.pump();
 
     expect(find.text('Selesai'), findsNothing);
-    expect(find.textContaining('elements: 11'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -76,7 +70,6 @@ void main() {
     await tester.tap(find.byIcon(Icons.add));
     await tester.pump();
     expect(find.text('110%'), findsOneWidget);
-    expect(find.textContaining('zoom: 110%'), findsOneWidget);
 
     await tester.tap(find.text('110%'));
     await tester.pump();
@@ -84,20 +77,31 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('opens sample scene and exports SVG and JSON', (tester) async {
+  testWidgets('opens sample scene, toggles library, and exports SVG/JSON', (
+    tester,
+  ) async {
     await tester.pumpWidget(const MyApp());
 
-    // Open Flowchart sample
-    await tester.tap(find.byTooltip('Menu lainnya'));
+    // Open Flowchart sample from built-in menu
+    await tester.tap(find.byKey(const Key('mi_draw_menu_button')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Buka .excalidraw'));
+    await tester.tap(find.text('Open .excalidraw'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Flowchart'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('elements: 5'), findsOneWidget);
+
+    // Open & close built-in Library panel
+    await tester.tap(find.byKey(const Key('mi_draw_menu_button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Library'));
+    await tester.pumpAndSettle();
+    expect(find.byType(MiDrawLibraryPanel), findsOneWidget);
+    await tester.tap(find.byKey(const Key('mi_draw_library_close')));
+    await tester.pumpAndSettle();
+    expect(find.byType(MiDrawLibraryPanel), findsNothing);
 
     // Export SVG
-    await tester.tap(find.byIcon(Icons.ios_share));
+    await tester.tap(find.byKey(const Key('mi_draw_menu_button')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Export SVG'));
     await tester.pumpAndSettle();
@@ -106,7 +110,7 @@ void main() {
     await tester.pumpAndSettle();
 
     // Export JSON
-    await tester.tap(find.byIcon(Icons.ios_share));
+    await tester.tap(find.byKey(const Key('mi_draw_menu_button')));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Export .excalidraw JSON'));
     await tester.pumpAndSettle();
@@ -114,6 +118,23 @@ void main() {
     await tester.tap(find.text('Tutup'));
     await tester.pumpAndSettle();
 
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('renders without overflow on narrow mobile viewport', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(360, 640);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    await tester.pumpWidget(const MyApp());
+    await tester.pump();
+
+    expect(find.byType(MiDrawCanvas), findsOneWidget);
+    expect(find.byType(MiDrawMenuButton), findsOneWidget);
+    expect(find.byType(MiDrawMobileToolbar), findsOneWidget);
+    expect(find.byType(MiDrawZoomControls), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

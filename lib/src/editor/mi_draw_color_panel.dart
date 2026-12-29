@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/model/excalidraw_element.dart';
 import '../render/mi_draw_controller.dart';
+import 'mi_draw_ui_tokens.dart';
 
 /// Default Excalidraw stroke color palette.
 const List<String> defaultExcalidrawStrokeColors = <String>[
@@ -78,7 +79,7 @@ String? normalizeExcalidrawColorInput(String raw) {
 }
 
 /// Property panel for editing stroke and background (fill) colors on
-/// [MiDrawController].
+/// [MiDrawController], styled as a sleek Excalidraw-style inspector island.
 ///
 /// Updates [MiDrawController.currentStyle] for newly drawn elements and
 /// immediately updates all unlocked, active [MiDrawController.selectedElements].
@@ -91,6 +92,7 @@ class MiDrawColorPanel extends StatefulWidget {
     this.showCustomHexInput = true,
     this.strokeLabel = 'Stroke',
     this.backgroundLabel = 'Background',
+    this.embedded = false,
     super.key,
   });
 
@@ -111,6 +113,10 @@ class MiDrawColorPanel extends StatefulWidget {
 
   /// Section title for background colors.
   final String backgroundLabel;
+
+  /// When `true`, omits the outer [MiDrawIsland] surface so this panel can sit
+  /// seamlessly inside [MiDrawStylePanel].
+  final bool embedded;
 
   @override
   State<MiDrawColorPanel> createState() => _MiDrawColorPanelState();
@@ -157,64 +163,65 @@ class _MiDrawColorPanelState extends State<MiDrawColorPanel> {
         fallback: widget.controller.currentStyle.backgroundColor,
         selector: (e) => e.backgroundColor,
       );
-      final colorScheme = Theme.of(context).colorScheme;
 
-      return Material(
-        elevation: 3,
-        borderRadius: BorderRadius.circular(12),
-        color: colorScheme.surface,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 280),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                _ColorSection(
-                  title: widget.strokeLabel,
-                  palette: widget.strokePalette,
-                  activeColor: activeStroke,
-                  isMixed: selected.isNotEmpty && activeStroke == null,
-                  disabled: disabled,
-                  semanticPrefix: 'Stroke color',
-                  onSelect: widget.controller.setStrokeColor,
-                ),
-                const SizedBox(height: 10),
-                _ColorSection(
-                  title: widget.backgroundLabel,
-                  palette: widget.backgroundPalette,
-                  activeColor: activeBackground,
-                  isMixed: selected.isNotEmpty && activeBackground == null,
-                  disabled: disabled,
-                  semanticPrefix: 'Background color',
-                  onSelect: widget.controller.setBackgroundColor,
-                ),
-                if (widget.showCustomHexInput) ...<Widget>[
-                  const SizedBox(height: 10),
-                  _CustomHexBar(
-                    controller: _hexController,
-                    editingBackground: _editingBackgroundHex,
-                    hasError: _hexError,
-                    disabled: disabled,
-                    onTargetChanged: (isBackground) {
-                      setState(() {
-                        _editingBackgroundHex = isBackground;
-                        _hexError = false;
-                      });
-                    },
-                    onChanged: () {
-                      if (_hexError) {
-                        setState(() => _hexError = false);
-                      }
-                    },
-                    onApply: _applyHex,
-                  ),
-                ],
-              ],
+      final body = Padding(
+        padding: const EdgeInsets.all(MiDrawUiTokens.spacingMd),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            _ColorSection(
+              title: widget.strokeLabel,
+              palette: widget.strokePalette,
+              activeColor: activeStroke,
+              isMixed: selected.isNotEmpty && activeStroke == null,
+              disabled: disabled,
+              semanticPrefix: 'Stroke color',
+              onSelect: widget.controller.setStrokeColor,
             ),
-          ),
+            const SizedBox(height: 10),
+            _ColorSection(
+              title: widget.backgroundLabel,
+              palette: widget.backgroundPalette,
+              activeColor: activeBackground,
+              isMixed: selected.isNotEmpty && activeBackground == null,
+              disabled: disabled,
+              semanticPrefix: 'Background color',
+              onSelect: widget.controller.setBackgroundColor,
+            ),
+            if (widget.showCustomHexInput) ...<Widget>[
+              const SizedBox(height: 10),
+              _CustomHexBar(
+                controller: _hexController,
+                editingBackground: _editingBackgroundHex,
+                hasError: _hexError,
+                disabled: disabled,
+                onTargetChanged: (isBackground) {
+                  setState(() {
+                    _editingBackgroundHex = isBackground;
+                    _hexError = false;
+                  });
+                },
+                onChanged: () {
+                  if (_hexError) {
+                    setState(() => _hexError = false);
+                  }
+                },
+                onApply: _applyHex,
+              ),
+            ],
+          ],
         ),
+      );
+
+      if (widget.embedded) {
+        return body;
+      }
+
+      return MiDrawIsland(
+        borderRadius: MiDrawUiTokens.radiusLg,
+        constraints: const BoxConstraints(maxWidth: 236),
+        child: body,
       );
     },
   );
@@ -255,7 +262,6 @@ class _ColorSection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
     final normalizedPalette = <String>[
       for (final color in palette) color.trim().toLowerCase(),
     ];
@@ -269,39 +275,14 @@ class _ColorSection extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            const Spacer(),
-            if (isMixed)
-              Text(
-                'Mixed',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              )
-            else if (activeColor != null)
-              Text(
-                activeColor!,
-                style: TextStyle(
-                  fontSize: 11,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-          ],
+        MiDrawSectionHeader(
+          title: title,
+          trailing: isMixed ? 'Mixed' : activeColor,
         ),
         const SizedBox(height: 6),
         Wrap(
-          spacing: 2,
-          runSpacing: 2,
+          spacing: 0,
+          runSpacing: 0,
           children: <Widget>[
             for (final hex in displayPalette)
               _ColorSwatchButton(
@@ -335,7 +316,7 @@ class _ColorSwatchButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = MiDrawUiTokens.of(context);
     final parsed = parseExcalidrawColor(colorValue);
     final isTransparent = colorValue == 'transparent';
 
@@ -348,27 +329,25 @@ class _ColorSwatchButton extends StatelessWidget {
       child: Tooltip(
         message: colorValue,
         child: InkWell(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(MiDrawUiTokens.radiusMd),
+          hoverColor: tokens.surfaceHover,
           onTap: disabled ? null : onTap,
           child: SizedBox(
-            width: 44,
-            height: 44,
+            width: MiDrawUiTokens.minTouchTarget,
+            height: MiDrawUiTokens.minTouchTarget,
             child: Center(
               child: Container(
-                width: 28,
-                height: 28,
-                padding: const EdgeInsets.all(2),
+                width: 24,
+                height: 24,
+                padding: EdgeInsets.all(selected ? 2 : 0),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: selected
-                        ? colorScheme.primary
-                        : colorScheme.outlineVariant,
-                    width: selected ? 2.5 : 1,
-                  ),
+                  borderRadius: BorderRadius.circular(6),
+                  border: selected
+                      ? Border.all(color: tokens.accent, width: 2)
+                      : Border.all(color: tokens.border),
                 ),
                 child: ClipRRect(
-                  borderRadius: BorderRadius.circular(5),
+                  borderRadius: BorderRadius.circular(selected ? 4 : 5),
                   child: isTransparent
                       ? const CustomPaint(painter: _TransparentSwatchPainter())
                       : ColoredBox(color: parsed ?? Colors.transparent),
@@ -403,36 +382,40 @@ class _CustomHexBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = MiDrawUiTokens.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Row(
           children: <Widget>[
-            SegmentedButton<bool>(
-              showSelectedIcon: false,
-              style: SegmentedButton.styleFrom(
-                visualDensity: VisualDensity.compact,
-                tapTargetSize: MaterialTapTargetSize.padded,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+            Container(
+              padding: const EdgeInsets.all(2),
+              decoration: BoxDecoration(
+                color: tokens.surfaceMuted,
+                borderRadius: BorderRadius.circular(MiDrawUiTokens.radiusSm),
               ),
-              segments: const <ButtonSegment<bool>>[
-                ButtonSegment<bool>(
-                  value: false,
-                  tooltip: 'Stroke hex',
-                  label: Text('S', semanticsLabel: 'Stroke hex'),
-                ),
-                ButtonSegment<bool>(
-                  value: true,
-                  tooltip: 'Background hex',
-                  label: Text('B', semanticsLabel: 'Background hex'),
-                ),
-              ],
-              selected: <bool>{editingBackground},
-              onSelectionChanged: disabled
-                  ? null
-                  : (selection) => onTargetChanged(selection.first),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  _HexTargetChip(
+                    label: 'S',
+                    tooltip: 'Stroke hex',
+                    selected: !editingBackground,
+                    disabled: disabled,
+                    tokens: tokens,
+                    onTap: () => onTargetChanged(false),
+                  ),
+                  _HexTargetChip(
+                    label: 'B',
+                    tooltip: 'Background hex',
+                    selected: editingBackground,
+                    disabled: disabled,
+                    tokens: tokens,
+                    onTap: () => onTargetChanged(true),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(width: 6),
             Expanded(
@@ -445,15 +428,35 @@ class _CustomHexBar extends StatelessWidget {
                   enabled: !disabled,
                   onChanged: (_) => onChanged(),
                   onSubmitted: (_) => onApply(),
-                  style: const TextStyle(fontSize: 12),
-                  decoration: const InputDecoration(
+                  style: TextStyle(fontSize: 12, color: tokens.textPrimary),
+                  decoration: InputDecoration(
                     isDense: true,
+                    filled: true,
+                    fillColor: tokens.surfaceMuted,
                     hintText: '#1e1e1e',
-                    contentPadding: EdgeInsets.symmetric(
+                    hintStyle: TextStyle(color: tokens.textSecondary),
+                    contentPadding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 10,
                     ),
-                    border: OutlineInputBorder(),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                        MiDrawUiTokens.radiusSm,
+                      ),
+                      borderSide: BorderSide(color: tokens.border),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                        MiDrawUiTokens.radiusSm,
+                      ),
+                      borderSide: BorderSide(color: tokens.border),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(
+                        MiDrawUiTokens.radiusSm,
+                      ),
+                      borderSide: BorderSide(color: tokens.accent, width: 1.5),
+                    ),
                   ),
                 ),
               ),
@@ -462,8 +465,11 @@ class _CustomHexBar extends StatelessWidget {
             IconButton(
               tooltip: 'Apply hex color',
               onPressed: disabled ? null : onApply,
-              constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-              icon: Icon(Icons.check, size: 18, color: colorScheme.primary),
+              constraints: const BoxConstraints(
+                minWidth: MiDrawUiTokens.minTouchTarget,
+                minHeight: MiDrawUiTokens.minTouchTarget,
+              ),
+              icon: Icon(Icons.check, size: 18, color: tokens.accent),
             ),
           ],
         ),
@@ -472,10 +478,65 @@ class _CustomHexBar extends StatelessWidget {
             padding: const EdgeInsets.only(top: 4),
             child: Text(
               'Hex invalid',
-              style: TextStyle(fontSize: 11, color: colorScheme.error),
+              style: TextStyle(fontSize: 11, color: tokens.danger),
             ),
           ),
       ],
+    );
+  }
+}
+
+class _HexTargetChip extends StatelessWidget {
+  const _HexTargetChip({
+    required this.label,
+    required this.tooltip,
+    required this.selected,
+    required this.disabled,
+    required this.tokens,
+    required this.onTap,
+  });
+
+  final String label;
+  final String tooltip;
+  final bool selected;
+  final bool disabled;
+  final MiDrawUiTokens tokens;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final radius = BorderRadius.circular(6);
+    return Semantics(
+      button: true,
+      selected: selected,
+      enabled: !disabled,
+      excludeSemantics: true,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: selected ? tokens.activeBg : Colors.transparent,
+          borderRadius: radius,
+          child: InkWell(
+            borderRadius: radius,
+            onTap: disabled ? null : onTap,
+            child: SizedBox(
+              width: 30,
+              height: 30,
+              child: Center(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: selected ? tokens.activeFg : tokens.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

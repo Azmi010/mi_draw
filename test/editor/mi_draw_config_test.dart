@@ -9,17 +9,20 @@ void main() {
       expect(config.viewMode, isFalse);
       expect(config.showToolbar, isTrue);
       expect(config.showZoomControls, isFalse);
+      expect(config.showMenu, isFalse);
       expect(config.theme, MiDrawTheme.light);
 
       final updated = config.copyWith(
         viewMode: true,
         showToolbar: false,
         showZoomControls: true,
+        showMenu: true,
         theme: MiDrawTheme.dark,
       );
       expect(updated.viewMode, isTrue);
       expect(updated.showToolbar, isFalse);
       expect(updated.showZoomControls, isTrue);
+      expect(updated.showMenu, isTrue);
       expect(updated.theme, MiDrawTheme.dark);
       expect(updated == config, isFalse);
       expect(updated, updated.copyWith());

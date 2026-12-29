@@ -4,6 +4,7 @@ import '../core/model/element_enums.dart' as model;
 import '../core/model/special_elements.dart';
 import '../render/excalidraw_font.dart';
 import '../render/mi_draw_controller.dart';
+import 'mi_draw_ui_tokens.dart';
 
 /// Descriptor for a verified bundled Excalidraw font (`S0.8` / `ADR-0003`).
 class VerifiedExcalidrawFont {
@@ -42,7 +43,8 @@ defaultExcalidrawFontSizes = <({double size, String shortLabel, String label})>[
 ];
 
 /// Property panel for editing text properties (`fontFamily` for verified
-/// bundled fonts, `fontSize`, and `textAlign`) on [MiDrawController].
+/// bundled fonts, `fontSize`, and `textAlign`) on [MiDrawController], styled
+/// as a sleek Excalidraw-style inspector island.
 ///
 /// Updates [MiDrawController.currentStyle] for newly created text elements and
 /// immediately updates all unlocked, active [ExcalidrawTextElement]s in
@@ -52,6 +54,7 @@ class MiDrawTextPanel extends StatelessWidget {
   const MiDrawTextPanel({
     required this.controller,
     this.fonts = verifiedExcalidrawFonts,
+    this.embedded = false,
     super.key,
   });
 
@@ -62,6 +65,10 @@ class MiDrawTextPanel extends StatelessWidget {
   /// Verified fonts offered in the font selector.
   final List<VerifiedExcalidrawFont> fonts;
 
+  /// When `true`, omits the outer [MiDrawIsland] surface so this panel can sit
+  /// seamlessly inside [MiDrawStylePanel].
+  final bool embedded;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
@@ -71,7 +78,7 @@ class MiDrawTextPanel extends StatelessWidget {
           .toList();
       final style = controller.currentStyle;
       final disabled = controller.viewModeEnabled;
-      final colorScheme = Theme.of(context).colorScheme;
+      final tokens = MiDrawUiTokens.of(context);
 
       final activeFontFamily = _resolveSharedTextValue<int>(
         selectedTexts,
@@ -93,126 +100,128 @@ class MiDrawTextPanel extends StatelessWidget {
           activeFontFamily != null &&
           fonts.any((font) => font.id == activeFontFamily);
 
-      return Material(
-        elevation: 3,
-        borderRadius: BorderRadius.circular(12),
-        color: colorScheme.surface,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 280),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+      final body = Padding(
+        padding: const EdgeInsets.all(MiDrawUiTokens.spacingMd),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            MiDrawSectionHeader(
+              title: 'Font family',
+              trailing: selectedTexts.isNotEmpty && activeFontFamily == null
+                  ? 'Mixed'
+                  : (activeFontFamily != null && !isKnownVerifiedFont
+                        ? 'Fallback (#$activeFontFamily)'
+                        : null),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
               children: <Widget>[
-                _SectionHeader(
-                  title: 'Font family',
-                  trailing: selectedTexts.isNotEmpty && activeFontFamily == null
-                      ? 'Mixed'
-                      : (activeFontFamily != null && !isKnownVerifiedFont
-                            ? 'Fallback (#$activeFontFamily)'
-                            : null),
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    for (final font in fonts)
-                      _TextOptionButton(
-                        selected: activeFontFamily == font.id,
-                        disabled: disabled,
-                        minWidth: 74,
-                        tooltip: font.name,
-                        semanticLabel: 'Font ${font.name}',
-                        onTap: () => controller.setFontFamily(font.id),
-                        child: Text(
-                          font.shortLabel,
-                          style: excalidrawFontStyle(font.id).copyWith(
-                            fontSize: 12,
-                            color: activeFontFamily == font.id
-                                ? colorScheme.onPrimaryContainer
-                                : colorScheme.onSurface,
-                          ),
-                        ),
+                for (final font in fonts)
+                  _TextOptionButton(
+                    selected: activeFontFamily == font.id,
+                    disabled: disabled,
+                    minWidth: 74,
+                    tooltip: font.name,
+                    semanticLabel: 'Font ${font.name}',
+                    onTap: () => controller.setFontFamily(font.id),
+                    child: Text(
+                      font.shortLabel,
+                      style: excalidrawFontStyle(font.id).copyWith(
+                        fontSize: 12,
+                        color: activeFontFamily == font.id
+                            ? tokens.activeFg
+                            : tokens.textPrimary,
                       ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _SectionHeader(
-                  title: 'Font size',
-                  trailing: selectedTexts.isNotEmpty && activeFontSize == null
-                      ? 'Mixed'
-                      : '${(activeFontSize ?? style.fontSize).round()} px',
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    for (final preset in defaultExcalidrawFontSizes)
-                      _TextOptionButton(
-                        selected: activeFontSize == preset.size,
-                        disabled: disabled,
-                        minWidth: 44,
-                        tooltip: preset.label,
-                        semanticLabel: 'Font size ${preset.shortLabel}',
-                        onTap: () => controller.setFontSize(preset.size),
-                        child: Text(
-                          preset.shortLabel,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: activeFontSize == preset.size
-                                ? colorScheme.onPrimaryContainer
-                                : colorScheme.onSurface,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _SectionHeader(
-                  title: 'Text align',
-                  trailing: selectedTexts.isNotEmpty && activeTextAlign == null
-                      ? 'Mixed'
-                      : null,
-                ),
-                const SizedBox(height: 6),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    for (final align in model.TextAlign.values)
-                      _TextOptionButton(
-                        selected: activeTextAlign == align,
-                        disabled: disabled,
-                        minWidth: 44,
-                        tooltip: switch (align) {
-                          model.TextAlign.left => 'Align left',
-                          model.TextAlign.center => 'Align center',
-                          model.TextAlign.right => 'Align right',
-                        },
-                        semanticLabel: 'Text align ${align.name}',
-                        onTap: () => controller.setTextAlign(align),
-                        child: Icon(
-                          switch (align) {
-                            model.TextAlign.left => Icons.format_align_left,
-                            model.TextAlign.center => Icons.format_align_center,
-                            model.TextAlign.right => Icons.format_align_right,
-                          },
-                          size: 18,
-                          color: activeTextAlign == align
-                              ? colorScheme.onPrimaryContainer
-                              : colorScheme.onSurface,
-                        ),
-                      ),
-                  ],
-                ),
+                    ),
+                  ),
               ],
             ),
-          ),
+            const SizedBox(height: 10),
+            MiDrawSectionHeader(
+              title: 'Font size',
+              trailing: selectedTexts.isNotEmpty && activeFontSize == null
+                  ? 'Mixed'
+                  : '${(activeFontSize ?? style.fontSize).round()} px',
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[
+                for (final preset in defaultExcalidrawFontSizes)
+                  _TextOptionButton(
+                    selected: activeFontSize == preset.size,
+                    disabled: disabled,
+                    minWidth: MiDrawUiTokens.minTouchTarget,
+                    tooltip: preset.label,
+                    semanticLabel: 'Font size ${preset.shortLabel}',
+                    onTap: () => controller.setFontSize(preset.size),
+                    child: Text(
+                      preset.shortLabel,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: activeFontSize == preset.size
+                            ? tokens.activeFg
+                            : tokens.textPrimary,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            MiDrawSectionHeader(
+              title: 'Text align',
+              trailing: selectedTexts.isNotEmpty && activeTextAlign == null
+                  ? 'Mixed'
+                  : null,
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: <Widget>[
+                for (final align in model.TextAlign.values)
+                  _TextOptionButton(
+                    selected: activeTextAlign == align,
+                    disabled: disabled,
+                    minWidth: MiDrawUiTokens.minTouchTarget,
+                    tooltip: switch (align) {
+                      model.TextAlign.left => 'Align left',
+                      model.TextAlign.center => 'Align center',
+                      model.TextAlign.right => 'Align right',
+                    },
+                    semanticLabel: 'Text align ${align.name}',
+                    onTap: () => controller.setTextAlign(align),
+                    child: Icon(
+                      switch (align) {
+                        model.TextAlign.left => Icons.format_align_left,
+                        model.TextAlign.center => Icons.format_align_center,
+                        model.TextAlign.right => Icons.format_align_right,
+                      },
+                      size: 18,
+                      color: activeTextAlign == align
+                          ? tokens.activeFg
+                          : tokens.textPrimary,
+                    ),
+                  ),
+              ],
+            ),
+          ],
         ),
+      );
+
+      if (embedded) {
+        return body;
+      }
+
+      return MiDrawIsland(
+        borderRadius: MiDrawUiTokens.radiusLg,
+        constraints: const BoxConstraints(maxWidth: 236),
+        child: body,
       );
     },
   );
@@ -233,40 +242,6 @@ T? _resolveSharedTextValue<T>(
     }
   }
   return first;
-}
-
-class _SectionHeader extends StatelessWidget {
-  const _SectionHeader({required this.title, this.trailing});
-
-  final String title;
-  final String? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Text(
-            title,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-              color: colorScheme.onSurface,
-            ),
-          ),
-        ),
-        if (trailing != null) ...<Widget>[
-          const SizedBox(width: 8),
-          Text(
-            trailing!,
-            style: TextStyle(fontSize: 11, color: colorScheme.onSurfaceVariant),
-          ),
-        ],
-      ],
-    );
-  }
 }
 
 class _TextOptionButton extends StatelessWidget {
@@ -290,7 +265,9 @@ class _TextOptionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = MiDrawUiTokens.of(context);
+    final radius = BorderRadius.circular(MiDrawUiTokens.radiusSm);
+
     return Semantics(
       button: true,
       selected: selected,
@@ -300,26 +277,20 @@ class _TextOptionButton extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: Material(
-          color: selected
-              ? colorScheme.primaryContainer
-              : colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-          borderRadius: BorderRadius.circular(8),
+          color: selected ? tokens.activeBg : tokens.surfaceMuted,
+          borderRadius: radius,
           child: InkWell(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: radius,
+            hoverColor: selected ? tokens.activeBg : tokens.surfaceHover,
             onTap: disabled ? null : onTap,
             child: ConstrainedBox(
-              constraints: BoxConstraints(minWidth: minWidth, minHeight: 44),
+              constraints: BoxConstraints(
+                minWidth: minWidth,
+                minHeight: MiDrawUiTokens.minTouchTarget,
+              ),
               child: Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: selected
-                        ? colorScheme.primary
-                        : colorScheme.outlineVariant,
-                    width: selected ? 1.5 : 1,
-                  ),
-                ),
+                decoration: BoxDecoration(borderRadius: radius),
                 child: Center(widthFactor: 1, child: child),
               ),
             ),

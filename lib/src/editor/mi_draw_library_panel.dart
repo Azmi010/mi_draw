@@ -10,6 +10,7 @@ import '../core/model/scene.dart';
 import '../core/serialization/library_codec.dart';
 import '../render/mi_draw_controller.dart';
 import '../render/scene_painter.dart';
+import 'mi_draw_ui_tokens.dart';
 
 /// Callback invoked after a user inserts an [ExcalidrawLibraryItem] into the
 /// canvas from [MiDrawLibraryPanel].
@@ -19,7 +20,8 @@ typedef MiDrawLibraryItemInsertedCallback = void Function(
 );
 
 /// Panel displaying loaded `.excalidrawlib` items with live hand-drawn
-/// thumbnails and tap-to-insert onto [controller]'s canvas (`T3.17`).
+/// thumbnails and tap-to-insert onto [controller]'s canvas (`T3.17`), styled
+/// with [MiDrawUiTokens].
 class MiDrawLibraryPanel extends StatelessWidget {
   /// Creates a [MiDrawLibraryPanel] bound to [controller].
   const MiDrawLibraryPanel({
@@ -66,61 +68,95 @@ class MiDrawLibraryPanel extends StatelessWidget {
       final items = controller.libraryItems;
       final disabled = controller.viewModeEnabled;
       final hasSelection = controller.selectedElements.isNotEmpty;
-      final theme = Theme.of(context);
-      final colorScheme = theme.colorScheme;
-      final excalidrawTheme = theme.brightness == Brightness.dark
+      final tokens = MiDrawUiTokens.of(context);
+      final excalidrawTheme = tokens.brightness == Brightness.dark
           ? ExcalidrawTheme.dark
           : ExcalidrawTheme.light;
 
-      return Material(
-        elevation: 6,
-        borderRadius: BorderRadius.circular(14),
-        color: colorScheme.surface.withValues(alpha: 0.96),
-        clipBehavior: Clip.antiAlias,
-        child: Container(
+      return MiDrawIsland(
+        constraints: BoxConstraints(maxWidth: width, maxHeight: maxHeight),
+        child: SizedBox(
           width: width,
-          constraints: BoxConstraints(maxHeight: maxHeight),
-          decoration: BoxDecoration(
-            border: Border.all(color: colorScheme.outlineVariant),
-            borderRadius: BorderRadius.circular(14),
-          ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              _buildHeader(context, items.length, colorScheme),
-              Divider(height: 1, color: colorScheme.outlineVariant),
+              _buildHeader(context, items.length, tokens),
+              const MiDrawOverlayDivider.horizontal(),
               if (!disabled)
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(10, 8, 10, 4),
-                  child: Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          key: const Key('mi_draw_library_add_selection'),
-                          onPressed: hasSelection
-                              ? controller.addSelectionToLibrary
-                              : null,
-                          icon: const Icon(Icons.add, size: 16),
-                          label: const Text('Add selection'),
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 4),
+                  child: OutlinedButton.icon(
+                    key: const Key('mi_draw_library_add_selection'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: hasSelection
+                          ? tokens.activeFg
+                          : tokens.textDisabled,
+                      backgroundColor: hasSelection
+                          ? tokens.activeBg
+                          : tokens.surfaceMuted,
+                      side: BorderSide(
+                        color: hasSelection
+                            ? tokens.activeBorder
+                            : tokens.border,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          MiDrawUiTokens.radiusSm,
                         ),
                       ),
-                    ],
+                      minimumSize: const Size(0, MiDrawUiTokens.minTouchTarget),
+                    ),
+                    onPressed: hasSelection
+                        ? controller.addSelectionToLibrary
+                        : null,
+                    icon: const Icon(Icons.add, size: 17),
+                    label: const Text(
+                      'Add selection',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
               if (items.isEmpty)
                 Padding(
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
+                    horizontal: 20,
                     vertical: 28,
                   ),
-                  child: Text(
-                    'No library items yet.\nImport an .excalidrawlib file or '
-                    'save your selection.',
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colorScheme.onSurfaceVariant,
-                    ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Container(
+                        width: 44,
+                        height: 44,
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceMuted,
+                          borderRadius: BorderRadius.circular(
+                            MiDrawUiTokens.radiusLg,
+                          ),
+                          border: Border.all(color: tokens.border),
+                        ),
+                        child: Icon(
+                          Icons.collections_bookmark_outlined,
+                          size: 20,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        'No library items yet.\nImport an .excalidrawlib file or '
+                        'save your selection.',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.4,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                    ],
                   ),
                 )
               else
@@ -160,55 +196,72 @@ class MiDrawLibraryPanel extends StatelessWidget {
     },
   );
 
-  Widget _buildHeader(
-    BuildContext context,
-    int count,
-    ColorScheme colorScheme,
-  ) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-    child: Row(
-      children: <Widget>[
-        Icon(
-          Icons.collections_bookmark_outlined,
-          size: 18,
-          color: colorScheme.onSurface,
+  Widget _buildHeader(BuildContext context, int count, MiDrawUiTokens tokens) =>
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Row(
+          children: <Widget>[
+            Icon(
+              Icons.collections_bookmark_outlined,
+              size: 18,
+              color: tokens.textPrimary,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Library ($count)',
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: tokens.textPrimary,
+                ),
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (onImportPressed != null)
+              IconButton(
+                key: const Key('mi_draw_library_import'),
+                tooltip: 'Import .excalidrawlib',
+                icon: Icon(
+                  Icons.file_upload_outlined,
+                  size: 18,
+                  color: tokens.textPrimary,
+                ),
+                constraints: const BoxConstraints(
+                  minWidth: MiDrawUiTokens.minTouchTarget,
+                  minHeight: MiDrawUiTokens.minTouchTarget,
+                ),
+                onPressed: onImportPressed,
+              ),
+            if (onExportPressed != null)
+              IconButton(
+                key: const Key('mi_draw_library_export'),
+                tooltip: 'Export .excalidrawlib',
+                icon: Icon(
+                  Icons.file_download_outlined,
+                  size: 18,
+                  color: count > 0 ? tokens.textPrimary : tokens.textDisabled,
+                ),
+                constraints: const BoxConstraints(
+                  minWidth: MiDrawUiTokens.minTouchTarget,
+                  minHeight: MiDrawUiTokens.minTouchTarget,
+                ),
+                onPressed: count > 0 ? onExportPressed : null,
+              ),
+            if (onClose != null)
+              IconButton(
+                key: const Key('mi_draw_library_close'),
+                tooltip: 'Close library',
+                icon: Icon(Icons.close, size: 18, color: tokens.textPrimary),
+                constraints: const BoxConstraints(
+                  minWidth: MiDrawUiTokens.minTouchTarget,
+                  minHeight: MiDrawUiTokens.minTouchTarget,
+                ),
+                onPressed: onClose,
+              ),
+          ],
         ),
-        const SizedBox(width: 6),
-        Expanded(
-          child: Text(
-            'Library ($count)',
-            style: Theme.of(context).textTheme.titleSmall
-                ?.copyWith(fontWeight: FontWeight.w600),
-            overflow: TextOverflow.ellipsis,
-          ),
-        ),
-        if (onImportPressed != null)
-          IconButton(
-            key: const Key('mi_draw_library_import'),
-            tooltip: 'Import .excalidrawlib',
-            icon: const Icon(Icons.file_upload_outlined, size: 18),
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            onPressed: onImportPressed,
-          ),
-        if (onExportPressed != null)
-          IconButton(
-            key: const Key('mi_draw_library_export'),
-            tooltip: 'Export .excalidrawlib',
-            icon: const Icon(Icons.file_download_outlined, size: 18),
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            onPressed: count > 0 ? onExportPressed : null,
-          ),
-        if (onClose != null)
-          IconButton(
-            key: const Key('mi_draw_library_close'),
-            tooltip: 'Close library',
-            icon: const Icon(Icons.close, size: 18),
-            constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
-            onPressed: onClose,
-          ),
-      ],
-    ),
-  );
+      );
 }
 
 class _LibraryItemTile extends StatelessWidget {
@@ -228,17 +281,17 @@ class _LibraryItemTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = MiDrawUiTokens.of(context);
     final label = item.name?.trim().isNotEmpty == true
         ? item.name!.trim()
         : 'Library item';
 
     return Material(
       key: Key('mi_draw_library_item_${item.id}'),
-      color: colorScheme.surfaceContainerLowest,
+      color: tokens.surfaceMuted,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: colorScheme.outlineVariant),
+        borderRadius: BorderRadius.circular(MiDrawUiTokens.radiusMd),
+        side: BorderSide(color: tokens.border),
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
@@ -252,6 +305,7 @@ class _LibraryItemTile extends StatelessWidget {
             child: Tooltip(
               message: label,
               child: InkWell(
+                hoverColor: tokens.surfaceHover,
                 onTap: disabled ? null : onTap,
                 child: Stack(
                   fit: StackFit.expand,
@@ -264,7 +318,7 @@ class _LibraryItemTile extends StatelessWidget {
                       Positioned(
                         left: 4,
                         right: 4,
-                        bottom: 2,
+                        bottom: 3,
                         child: Text(
                           item.name!.trim(),
                           maxLines: 1,
@@ -272,7 +326,8 @@ class _LibraryItemTile extends StatelessWidget {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 9,
-                            color: colorScheme.onSurfaceVariant,
+                            fontWeight: FontWeight.w500,
+                            color: tokens.textSecondary,
                           ),
                         ),
                       ),
@@ -295,7 +350,7 @@ class _LibraryItemTile extends StatelessWidget {
                   icon: Icon(
                     Icons.close,
                     size: 14,
-                    color: colorScheme.onSurfaceVariant,
+                    color: tokens.textSecondary,
                   ),
                   padding: EdgeInsets.zero,
                   visualDensity: VisualDensity.compact,

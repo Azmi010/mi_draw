@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../core/history/capture_update_action.dart';
@@ -6,6 +8,7 @@ import '../core/model/excalidraw_element.dart';
 import '../render/mi_draw_controller.dart';
 import 'mi_draw_color_panel.dart';
 import 'mi_draw_text_panel.dart';
+import 'mi_draw_ui_tokens.dart';
 
 /// Standard Excalidraw stroke width presets.
 const List<double> defaultExcalidrawStrokeWidths = <double>[1, 2, 4];
@@ -16,7 +19,8 @@ const List<double> defaultExcalidrawRoughnessValues = <double>[0, 1, 2];
 
 /// Property panel for editing `fillStyle`, `strokeWidth`, `strokeStyle`,
 /// `roughness`, `roundness`, and `opacity` (and optionally stroke/background
-/// colors) on [MiDrawController].
+/// colors and text properties) on [MiDrawController], styled as a slim
+/// borderless Excalidraw inspector island.
 ///
 /// Updates [MiDrawController.currentStyle] for newly drawn elements and
 /// immediately updates all unlocked, active [MiDrawController.selectedElements].
@@ -27,6 +31,7 @@ class MiDrawStylePanel extends StatelessWidget {
     this.showColors = true,
     this.showCustomHexInput = true,
     this.showText = false,
+    this.onClose,
     super.key,
   });
 
@@ -42,6 +47,10 @@ class MiDrawStylePanel extends StatelessWidget {
   /// Whether to include [MiDrawTextPanel] at the bottom.
   final bool showText;
 
+  /// Optional callback invoked when the panel's close button is pressed.
+  /// When provided, a compact header matching [MiDrawLibraryPanel] is shown.
+  final VoidCallback? onClose;
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: controller,
@@ -49,7 +58,6 @@ class MiDrawStylePanel extends StatelessWidget {
       final selected = controller.selectedElements;
       final style = controller.currentStyle;
       final disabled = controller.viewModeEnabled;
-      final colorScheme = Theme.of(context).colorScheme;
 
       final activeFill = _resolveSharedValue<FillStyle>(
         selected,
@@ -82,223 +90,246 @@ class MiDrawStylePanel extends StatelessWidget {
         selector: (e) => e.opacity,
       );
 
-      return Material(
-        elevation: 3,
-        borderRadius: BorderRadius.circular(12),
-        color: colorScheme.surface,
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 280),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              if (showColors) ...<Widget>[
-                MiDrawColorPanel(
-                  controller: controller,
-                  showCustomHexInput: showCustomHexInput,
-                ),
-                Divider(
-                  height: 1,
-                  color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-                ),
-              ],
+      final tokens = MiDrawUiTokens.of(context);
+
+      return MiDrawIsland(
+        borderRadius: MiDrawUiTokens.radiusLg,
+        constraints: const BoxConstraints(maxWidth: 236),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            if (onClose != null) ...<Widget>[
               Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
+                padding: const EdgeInsets.fromLTRB(12, 4, 4, 4),
+                child: Row(
                   children: <Widget>[
-                    _OptionRowSection<FillStyle>(
-                      title: 'Fill',
-                      isMixed: selected.isNotEmpty && activeFill == null,
-                      activeValue: activeFill,
-                      options: const <_StyleOption<FillStyle>>[
-                        _StyleOption<FillStyle>(
-                          value: FillStyle.hachure,
-                          label: 'Hachure',
-                          semanticLabel: 'Fill hachure',
-                        ),
-                        _StyleOption<FillStyle>(
-                          value: FillStyle.crossHatch,
-                          label: 'Cross-hatch',
-                          semanticLabel: 'Fill cross-hatch',
-                        ),
-                        _StyleOption<FillStyle>(
-                          value: FillStyle.zigzag,
-                          label: 'Zigzag',
-                          semanticLabel: 'Fill zigzag',
-                        ),
-                        _StyleOption<FillStyle>(
-                          value: FillStyle.solid,
-                          label: 'Solid',
-                          semanticLabel: 'Fill solid',
-                        ),
-                      ],
-                      disabled: disabled,
-                      onSelect: controller.setFillStyle,
-                      iconBuilder: (value, color) => Icon(
-                        switch (value) {
-                          FillStyle.hachure => Icons.texture,
-                          FillStyle.crossHatch => Icons.grid_4x4,
-                          FillStyle.zigzag => Icons.waves,
-                          FillStyle.solid => Icons.square,
-                        },
-                        size: 18,
-                        color: color,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    _OptionRowSection<double>(
-                      title: 'Stroke width',
-                      isMixed: selected.isNotEmpty && activeStrokeWidth == null,
-                      activeValue: activeStrokeWidth,
-                      options: const <_StyleOption<double>>[
-                        _StyleOption<double>(
-                          value: 1,
-                          label: 'Thin (1)',
-                          semanticLabel: 'Stroke width thin',
-                        ),
-                        _StyleOption<double>(
-                          value: 2,
-                          label: 'Bold (2)',
-                          semanticLabel: 'Stroke width bold',
-                        ),
-                        _StyleOption<double>(
-                          value: 4,
-                          label: 'Extra bold (4)',
-                          semanticLabel: 'Stroke width extra bold',
-                        ),
-                      ],
-                      disabled: disabled,
-                      onSelect: controller.setStrokeWidth,
-                      iconBuilder: (value, color) => CustomPaint(
-                        size: const Size(20, 14),
-                        painter: _StrokePreviewPainter(
-                          color: color,
-                          strokeWidth: value <= 1
-                              ? 1.5
-                              : (value <= 2 ? 2.8 : 4.5),
-                          strokeStyle: StrokeStyle.solid,
+                    Expanded(
+                      child: Text(
+                        'Style',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.textPrimary,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 10),
-                    _OptionRowSection<StrokeStyle>(
-                      title: 'Stroke style',
-                      isMixed: selected.isNotEmpty && activeStrokeStyle == null,
-                      activeValue: activeStrokeStyle,
-                      options: const <_StyleOption<StrokeStyle>>[
-                        _StyleOption<StrokeStyle>(
-                          value: StrokeStyle.solid,
-                          label: 'Solid',
-                          semanticLabel: 'Stroke style solid',
-                        ),
-                        _StyleOption<StrokeStyle>(
-                          value: StrokeStyle.dashed,
-                          label: 'Dashed',
-                          semanticLabel: 'Stroke style dashed',
-                        ),
-                        _StyleOption<StrokeStyle>(
-                          value: StrokeStyle.dotted,
-                          label: 'Dotted',
-                          semanticLabel: 'Stroke style dotted',
-                        ),
-                      ],
-                      disabled: disabled,
-                      onSelect: controller.setStrokeStyle,
-                      iconBuilder: (value, color) => CustomPaint(
-                        size: const Size(22, 14),
-                        painter: _StrokePreviewPainter(
-                          color: color,
-                          strokeWidth: 2.2,
-                          strokeStyle: value,
-                        ),
+                    IconButton(
+                      tooltip: 'Close style panel',
+                      icon: Icon(
+                        Icons.close,
+                        size: 17,
+                        color: tokens.textSecondary,
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    _OptionRowSection<double>(
-                      title: 'Sloppiness',
-                      isMixed: selected.isNotEmpty && activeRoughness == null,
-                      activeValue: activeRoughness,
-                      options: const <_StyleOption<double>>[
-                        _StyleOption<double>(
-                          value: 0,
-                          label: 'Architect (0)',
-                          semanticLabel: 'Roughness architect',
-                        ),
-                        _StyleOption<double>(
-                          value: 1,
-                          label: 'Artist (1)',
-                          semanticLabel: 'Roughness artist',
-                        ),
-                        _StyleOption<double>(
-                          value: 2,
-                          label: 'Cartoonist (2)',
-                          semanticLabel: 'Roughness cartoonist',
-                        ),
-                      ],
-                      disabled: disabled,
-                      onSelect: controller.setRoughness,
-                      iconBuilder: (value, color) => Icon(
-                        switch (value) {
-                          0.0 => Icons.horizontal_rule,
-                          1.0 => Icons.gesture,
-                          _ => Icons.waves,
-                        },
-                        size: 18,
-                        color: color,
+                      constraints: const BoxConstraints(
+                        minWidth: 36,
+                        minHeight: 36,
                       ),
-                    ),
-                    const SizedBox(height: 10),
-                    _OptionRowSection<bool>(
-                      title: 'Edges',
-                      isMixed: selected.isNotEmpty && activeIsRounded == null,
-                      activeValue: activeIsRounded,
-                      options: const <_StyleOption<bool>>[
-                        _StyleOption<bool>(
-                          value: false,
-                          label: 'Sharp',
-                          semanticLabel: 'Edges sharp',
-                        ),
-                        _StyleOption<bool>(
-                          value: true,
-                          label: 'Round',
-                          semanticLabel: 'Edges round',
-                        ),
-                      ],
-                      disabled: disabled,
-                      onSelect: (isRound) => controller.setRoundness(
-                        isRound ? RoundnessType.adaptiveRadius : null,
-                      ),
-                      iconBuilder: (isRound, color) => Icon(
-                        isRound ? Icons.rounded_corner : Icons.crop_square,
-                        size: 18,
-                        color: color,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    _OpacitySection(
-                      opacity: activeOpacity,
-                      isMixed: selected.isNotEmpty && activeOpacity == null,
-                      disabled: disabled,
-                      onChanged: (value) => controller.setOpacity(
-                        value,
-                        captureUpdate: CaptureUpdateAction.eventually,
-                      ),
-                      onChangeEnd: (_) => controller.commitHistory(),
+                      onPressed: onClose,
                     ),
                   ],
                 ),
               ),
-              if (showText) ...<Widget>[
-                Divider(
-                  height: 1,
-                  color: colorScheme.outlineVariant.withValues(alpha: 0.5),
-                ),
-                MiDrawTextPanel(controller: controller),
-              ],
+              const MiDrawOverlayDivider.horizontal(),
             ],
-          ),
+            if (showColors) ...<Widget>[
+              MiDrawColorPanel(
+                controller: controller,
+                showCustomHexInput: showCustomHexInput,
+                embedded: true,
+              ),
+              const MiDrawOverlayDivider.horizontal(),
+            ],
+            Padding(
+              padding: const EdgeInsets.all(MiDrawUiTokens.spacingMd),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  _OptionRowSection<FillStyle>(
+                    title: 'Fill',
+                    isMixed: selected.isNotEmpty && activeFill == null,
+                    activeValue: activeFill,
+                    options: const <_StyleOption<FillStyle>>[
+                      _StyleOption<FillStyle>(
+                        value: FillStyle.hachure,
+                        label: 'Hachure',
+                        semanticLabel: 'Fill hachure',
+                      ),
+                      _StyleOption<FillStyle>(
+                        value: FillStyle.crossHatch,
+                        label: 'Cross-hatch',
+                        semanticLabel: 'Fill cross-hatch',
+                      ),
+                      _StyleOption<FillStyle>(
+                        value: FillStyle.zigzag,
+                        label: 'Zigzag',
+                        semanticLabel: 'Fill zigzag',
+                      ),
+                      _StyleOption<FillStyle>(
+                        value: FillStyle.solid,
+                        label: 'Solid',
+                        semanticLabel: 'Fill solid',
+                      ),
+                    ],
+                    disabled: disabled,
+                    onSelect: controller.setFillStyle,
+                    iconBuilder: (value, color) => CustomPaint(
+                      size: const Size(18, 18),
+                      painter: _FillPreviewPainter(
+                        fillStyle: value,
+                        color: color,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _OptionRowSection<double>(
+                    title: 'Stroke width',
+                    isMixed: selected.isNotEmpty && activeStrokeWidth == null,
+                    activeValue: activeStrokeWidth,
+                    options: const <_StyleOption<double>>[
+                      _StyleOption<double>(
+                        value: 1,
+                        label: 'Thin (1)',
+                        semanticLabel: 'Stroke width thin',
+                      ),
+                      _StyleOption<double>(
+                        value: 2,
+                        label: 'Bold (2)',
+                        semanticLabel: 'Stroke width bold',
+                      ),
+                      _StyleOption<double>(
+                        value: 4,
+                        label: 'Extra bold (4)',
+                        semanticLabel: 'Stroke width extra bold',
+                      ),
+                    ],
+                    disabled: disabled,
+                    onSelect: controller.setStrokeWidth,
+                    iconBuilder: (value, color) => CustomPaint(
+                      size: const Size(20, 14),
+                      painter: _StrokePreviewPainter(
+                        color: color,
+                        strokeWidth: value <= 1
+                            ? 1.5
+                            : (value <= 2 ? 2.6 : 4.2),
+                        strokeStyle: StrokeStyle.solid,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _OptionRowSection<StrokeStyle>(
+                    title: 'Stroke style',
+                    isMixed: selected.isNotEmpty && activeStrokeStyle == null,
+                    activeValue: activeStrokeStyle,
+                    options: const <_StyleOption<StrokeStyle>>[
+                      _StyleOption<StrokeStyle>(
+                        value: StrokeStyle.solid,
+                        label: 'Solid',
+                        semanticLabel: 'Stroke style solid',
+                      ),
+                      _StyleOption<StrokeStyle>(
+                        value: StrokeStyle.dashed,
+                        label: 'Dashed',
+                        semanticLabel: 'Stroke style dashed',
+                      ),
+                      _StyleOption<StrokeStyle>(
+                        value: StrokeStyle.dotted,
+                        label: 'Dotted',
+                        semanticLabel: 'Stroke style dotted',
+                      ),
+                    ],
+                    disabled: disabled,
+                    onSelect: controller.setStrokeStyle,
+                    iconBuilder: (value, color) => CustomPaint(
+                      size: const Size(22, 14),
+                      painter: _StrokePreviewPainter(
+                        color: color,
+                        strokeWidth: 2,
+                        strokeStyle: value,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _OptionRowSection<double>(
+                    title: 'Sloppiness',
+                    isMixed: selected.isNotEmpty && activeRoughness == null,
+                    activeValue: activeRoughness,
+                    options: const <_StyleOption<double>>[
+                      _StyleOption<double>(
+                        value: 0,
+                        label: 'Architect (0)',
+                        semanticLabel: 'Roughness architect',
+                      ),
+                      _StyleOption<double>(
+                        value: 1,
+                        label: 'Artist (1)',
+                        semanticLabel: 'Roughness artist',
+                      ),
+                      _StyleOption<double>(
+                        value: 2,
+                        label: 'Cartoonist (2)',
+                        semanticLabel: 'Roughness cartoonist',
+                      ),
+                    ],
+                    disabled: disabled,
+                    onSelect: controller.setRoughness,
+                    iconBuilder: (value, color) => CustomPaint(
+                      size: const Size(22, 14),
+                      painter: _SloppinessPreviewPainter(
+                        roughness: value,
+                        color: color,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _OptionRowSection<bool>(
+                    title: 'Edges',
+                    isMixed: selected.isNotEmpty && activeIsRounded == null,
+                    activeValue: activeIsRounded,
+                    options: const <_StyleOption<bool>>[
+                      _StyleOption<bool>(
+                        value: false,
+                        label: 'Sharp',
+                        semanticLabel: 'Edges sharp',
+                      ),
+                      _StyleOption<bool>(
+                        value: true,
+                        label: 'Round',
+                        semanticLabel: 'Edges round',
+                      ),
+                    ],
+                    disabled: disabled,
+                    onSelect: (isRound) => controller.setRoundness(
+                      isRound ? RoundnessType.adaptiveRadius : null,
+                    ),
+                    iconBuilder: (isRound, color) => CustomPaint(
+                      size: const Size(18, 18),
+                      painter: _EdgesPreviewPainter(
+                        isRound: isRound,
+                        color: color,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  _OpacitySection(
+                    opacity: activeOpacity,
+                    isMixed: selected.isNotEmpty && activeOpacity == null,
+                    disabled: disabled,
+                    onChanged: (value) => controller.setOpacity(
+                      value,
+                      captureUpdate: CaptureUpdateAction.eventually,
+                    ),
+                    onChangeEnd: (_) => controller.commitHistory(),
+                  ),
+                ],
+              ),
+            ),
+            if (showText) ...<Widget>[
+              const MiDrawOverlayDivider.horizontal(),
+              MiDrawTextPanel(controller: controller, embedded: true),
+            ],
+          ],
         ),
       );
     },
@@ -355,32 +386,12 @@ class _OptionRowSection<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = MiDrawUiTokens.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            const Spacer(),
-            if (isMixed)
-              Text(
-                'Mixed',
-                style: TextStyle(
-                  fontSize: 11,
-                  color: colorScheme.onSurfaceVariant,
-                ),
-              ),
-          ],
-        ),
+        MiDrawSectionHeader(title: title, trailing: isMixed ? 'Mixed' : null),
         const SizedBox(height: 6),
         Wrap(
           spacing: 6,
@@ -396,8 +407,8 @@ class _OptionRowSection<T> extends StatelessWidget {
                 child: iconBuilder(
                   option.value,
                   activeValue == option.value
-                      ? colorScheme.onPrimaryContainer
-                      : colorScheme.onSurface,
+                      ? tokens.activeFg
+                      : tokens.textPrimary,
                 ),
               ),
           ],
@@ -426,7 +437,9 @@ class _StyleOptionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = MiDrawUiTokens.of(context);
+    final radius = BorderRadius.circular(MiDrawUiTokens.radiusSm);
+
     return Semantics(
       button: true,
       selected: selected,
@@ -436,25 +449,15 @@ class _StyleOptionButton extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: Material(
-          color: selected
-              ? colorScheme.primaryContainer
-              : colorScheme.surfaceContainerHighest.withValues(alpha: 0.45),
-          borderRadius: BorderRadius.circular(8),
+          color: selected ? tokens.activeBg : tokens.surfaceMuted,
+          borderRadius: radius,
           child: InkWell(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: radius,
+            hoverColor: selected ? tokens.activeBg : tokens.surfaceHover,
             onTap: disabled ? null : onTap,
-            child: Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: selected
-                      ? colorScheme.primary
-                      : colorScheme.outlineVariant,
-                  width: selected ? 1.5 : 1,
-                ),
-              ),
+            child: SizedBox(
+              width: MiDrawUiTokens.minTouchTarget,
+              height: MiDrawUiTokens.minTouchTarget,
               child: Center(child: child),
             ),
           ),
@@ -481,48 +484,212 @@ class _OpacitySection extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colorScheme = Theme.of(context).colorScheme;
+    final tokens = MiDrawUiTokens.of(context);
     final sliderValue = (opacity ?? 100).clamp(0, 100).toDouble();
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Text(
-              'Opacity',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: colorScheme.onSurface,
-              ),
-            ),
-            const Spacer(),
-            Text(
-              isMixed ? 'Mixed' : '${sliderValue.round()}%',
-              style: TextStyle(
-                fontSize: 11,
-                color: colorScheme.onSurfaceVariant,
-              ),
-            ),
-          ],
+        MiDrawSectionHeader(
+          title: 'Opacity',
+          trailing: isMixed ? 'Mixed' : '${sliderValue.round()}%',
         ),
         Semantics(
           slider: true,
           label: 'Opacity',
           value: isMixed ? 'Mixed' : '${sliderValue.round()}%',
-          child: Slider(
-            value: sliderValue,
-            min: 0,
-            max: 100,
-            divisions: 20,
-            onChanged: disabled ? null : (value) => onChanged(value.round()),
-            onChangeEnd: disabled ? null : onChangeEnd,
+          child: SliderTheme(
+            data: SliderTheme.of(context).copyWith(
+              trackHeight: 4,
+              activeTrackColor: tokens.accent,
+              inactiveTrackColor: tokens.surfaceMuted,
+              thumbColor: tokens.accent,
+              overlayColor: tokens.accent.withValues(alpha: 0.14),
+              thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 7),
+            ),
+            child: Slider(
+              value: sliderValue,
+              min: 0,
+              max: 100,
+              divisions: 20,
+              onChanged: disabled ? null : (value) => onChanged(value.round()),
+              onChangeEnd: disabled ? null : onChangeEnd,
+            ),
           ),
         ),
       ],
     );
   }
+}
+
+class _FillPreviewPainter extends CustomPainter {
+  const _FillPreviewPainter({required this.fillStyle, required this.color});
+
+  final FillStyle fillStyle;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rrect = RRect.fromRectAndRadius(
+      Rect.fromLTWH(1.5, 1.5, size.width - 3, size.height - 3),
+      const Radius.circular(3.5),
+    );
+
+    if (fillStyle == FillStyle.solid) {
+      canvas.drawRRect(rrect, Paint()..color = color);
+      return;
+    }
+
+    final stroke = Paint()
+      ..color = color
+      ..strokeWidth = 1.4
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    canvas
+      ..save()
+      ..clipRRect(rrect);
+
+    switch (fillStyle) {
+      case FillStyle.hachure:
+        for (var i = -size.height; i < size.width + size.height; i += 4.5) {
+          canvas.drawLine(
+            Offset(i, size.height),
+            Offset(i + size.height, 0),
+            stroke,
+          );
+        }
+      case FillStyle.crossHatch:
+        for (var i = -size.height; i < size.width + size.height; i += 5.5) {
+          canvas
+            ..drawLine(
+              Offset(i, size.height),
+              Offset(i + size.height, 0),
+              stroke,
+            )
+            ..drawLine(
+              Offset(i, 0),
+              Offset(i + size.height, size.height),
+              stroke,
+            );
+        }
+      case FillStyle.zigzag:
+        final path = Path();
+        var goRight = true;
+        for (var y = 2.0; y <= size.height - 1; y += 3.5) {
+          if (y == 2.0) {
+            path.moveTo(goRight ? 1 : size.width - 1, y);
+          } else {
+            path.lineTo(goRight ? size.width - 1 : 1, y);
+          }
+          goRight = !goRight;
+        }
+        canvas.drawPath(path, stroke);
+      case FillStyle.solid:
+        break;
+    }
+
+    canvas
+      ..restore()
+      ..drawRRect(rrect, stroke);
+  }
+
+  @override
+  bool shouldRepaint(covariant _FillPreviewPainter oldDelegate) =>
+      oldDelegate.fillStyle != fillStyle || oldDelegate.color != color;
+}
+
+class _SloppinessPreviewPainter extends CustomPainter {
+  const _SloppinessPreviewPainter({
+    required this.roughness,
+    required this.color,
+  });
+
+  final double roughness;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..style = PaintingStyle.stroke;
+
+    final midY = size.height / 2;
+    final path = Path();
+
+    if (roughness <= 0) {
+      path
+        ..moveTo(1.5, midY)
+        ..lineTo(size.width - 1.5, midY);
+    } else if (roughness <= 1) {
+      path
+        ..moveTo(1.5, midY)
+        ..cubicTo(
+          size.width * 0.35,
+          midY - 4,
+          size.width * 0.65,
+          midY + 4,
+          size.width - 1.5,
+          midY,
+        );
+    } else {
+      const steps = 18;
+      for (var i = 0; i <= steps; i++) {
+        final t = i / steps;
+        final x = 1.5 + t * (size.width - 3);
+        final y = midY + math.sin(t * math.pi * 4) * 3.8;
+        if (i == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+    }
+
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _SloppinessPreviewPainter oldDelegate) =>
+      oldDelegate.roughness != roughness || oldDelegate.color != color;
+}
+
+class _EdgesPreviewPainter extends CustomPainter {
+  const _EdgesPreviewPainter({required this.isRound, required this.color});
+
+  final bool isRound;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final paint = Paint()
+      ..color = color
+      ..strokeWidth = 1.6
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round
+      ..style = PaintingStyle.stroke;
+
+    final path = Path();
+    if (!isRound) {
+      path
+        ..moveTo(2.5, size.height - 2.5)
+        ..lineTo(2.5, 2.5)
+        ..lineTo(size.width - 2.5, 2.5);
+    } else {
+      path
+        ..moveTo(2.5, size.height - 2.5)
+        ..lineTo(2.5, 8)
+        ..quadraticBezierTo(2.5, 2.5, 8, 2.5)
+        ..lineTo(size.width - 2.5, 2.5);
+    }
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _EdgesPreviewPainter oldDelegate) =>
+      oldDelegate.isRound != isRound || oldDelegate.color != color;
 }
 
 class _StrokePreviewPainter extends CustomPainter {

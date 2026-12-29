@@ -47,9 +47,12 @@ class MiDrawConfig {
     this.viewMode = false,
     this.showToolbar = true,
     this.showZoomControls = false,
+    this.showMenu = false,
+    this.responsiveLayout = true,
     this.theme = MiDrawTheme.light,
     this.toolbarAlignment = Alignment.bottomCenter,
     this.zoomControlsAlignment = Alignment.bottomLeft,
+    this.menuAlignment = Alignment.topLeft,
     this.overlayPadding = const EdgeInsets.all(12),
   });
 
@@ -62,6 +65,14 @@ class MiDrawConfig {
   /// Whether to display the built-in [MiDrawZoomControls] overlay.
   final bool showZoomControls;
 
+  /// Whether to display the built-in floating menu button (`MiDrawMenuButton`)
+  /// with Grid, Theme, Fit/Reset, Paste, Library, Open, and Export actions.
+  final bool showMenu;
+
+  /// Whether to automatically adapt toolbar placement, shortcut badges, and
+  /// zoom control visibility between mobile and tablet/desktop layouts.
+  final bool responsiveLayout;
+
   /// Color theme applied to the canvas and built-in overlays (`FR-12`).
   final MiDrawTheme theme;
 
@@ -71,7 +82,10 @@ class MiDrawConfig {
   /// Alignment of the built-in zoom controls when [showZoomControls] is `true`.
   final AlignmentGeometry zoomControlsAlignment;
 
-  /// Outer padding around built-in toolbar and zoom overlays.
+  /// Alignment of the built-in menu button when [showMenu] is `true`.
+  final AlignmentGeometry menuAlignment;
+
+  /// Outer padding around built-in toolbar, menu, and zoom overlays.
   final EdgeInsetsGeometry overlayPadding;
 
   /// Returns a copy of this [MiDrawConfig] with the given fields replaced.
@@ -79,17 +93,23 @@ class MiDrawConfig {
     bool? viewMode,
     bool? showToolbar,
     bool? showZoomControls,
+    bool? showMenu,
+    bool? responsiveLayout,
     MiDrawTheme? theme,
     AlignmentGeometry? toolbarAlignment,
     AlignmentGeometry? zoomControlsAlignment,
+    AlignmentGeometry? menuAlignment,
     EdgeInsetsGeometry? overlayPadding,
   }) => MiDrawConfig(
     viewMode: viewMode ?? this.viewMode,
     showToolbar: showToolbar ?? this.showToolbar,
     showZoomControls: showZoomControls ?? this.showZoomControls,
+    showMenu: showMenu ?? this.showMenu,
+    responsiveLayout: responsiveLayout ?? this.responsiveLayout,
     theme: theme ?? this.theme,
     toolbarAlignment: toolbarAlignment ?? this.toolbarAlignment,
     zoomControlsAlignment: zoomControlsAlignment ?? this.zoomControlsAlignment,
+    menuAlignment: menuAlignment ?? this.menuAlignment,
     overlayPadding: overlayPadding ?? this.overlayPadding,
   );
 
@@ -100,9 +120,12 @@ class MiDrawConfig {
           viewMode == other.viewMode &&
           showToolbar == other.showToolbar &&
           showZoomControls == other.showZoomControls &&
+          showMenu == other.showMenu &&
+          responsiveLayout == other.responsiveLayout &&
           theme == other.theme &&
           toolbarAlignment == other.toolbarAlignment &&
           zoomControlsAlignment == other.zoomControlsAlignment &&
+          menuAlignment == other.menuAlignment &&
           overlayPadding == other.overlayPadding);
 
   @override
@@ -110,9 +133,12 @@ class MiDrawConfig {
     viewMode,
     showToolbar,
     showZoomControls,
+    showMenu,
+    responsiveLayout,
     theme,
     toolbarAlignment,
     zoomControlsAlignment,
+    menuAlignment,
     overlayPadding,
   );
 }

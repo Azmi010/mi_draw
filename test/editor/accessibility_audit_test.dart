@@ -309,13 +309,25 @@ void main() {
           final controller = MiDrawController();
           await tester.pumpWidget(
             _wrap(
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  MiDrawZoomControls(controller: controller),
-                  const SizedBox(height: 12),
-                  MiDrawMobileToolbar(controller: controller),
-                ],
+              SingleChildScrollView(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    MiDrawZoomControls(
+                      controller: controller,
+                      showUndoRedo: true,
+                    ),
+                    const SizedBox(height: 12),
+                    MiDrawMobileToolbar(
+                      controller: controller,
+                      showShortcutBadges: true,
+                    ),
+                    const SizedBox(height: 12),
+                    MiDrawStylePanel(controller: controller, showText: true),
+                    const SizedBox(height: 12),
+                    MiDrawLibraryPanel(controller: controller),
+                  ],
+                ),
               ),
               brightness: brightness,
             ),
@@ -327,5 +339,49 @@ void main() {
         handle.dispose();
       }
     });
+
+    testWidgets(
+      'responsive overlays do not overflow on narrow mobile or desktop',
+      (tester) async {
+        final controller = MiDrawController(
+          initialScene: Scene(
+            elements: <ExcalidrawElement>[
+              ExcalidrawRectangleElement(
+                id: 'r1',
+                x: 20,
+                y: 20,
+                width: 80,
+                height: 60,
+              ),
+              ExcalidrawRectangleElement(
+                id: 'r2',
+                x: 140,
+                y: 20,
+                width: 80,
+                height: 60,
+              ),
+            ],
+          ),
+        )..selectElements(const <String>['r1', 'r2']);
+        addTearDown(controller.dispose);
+
+        for (final viewport in const <Size>[Size(360, 640), Size(1280, 800)]) {
+          tester.view.physicalSize = viewport;
+          tester.view.devicePixelRatio = 1;
+          addTearDown(tester.view.reset);
+
+          await tester.pumpWidget(
+            _wrap(
+              MiDrawCanvas(
+                controller: controller,
+                config: const MiDrawConfig(showZoomControls: true),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(tester.takeException(), isNull);
+        }
+      },
+    );
   });
 }

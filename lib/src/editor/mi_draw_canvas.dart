@@ -38,7 +38,11 @@ import '../render/shape_cache.dart';
 import '../render/shape_painter.dart';
 import 'canvas_gesture_router.dart';
 import 'mi_draw_config.dart';
+import 'mi_draw_library_panel.dart';
+import 'mi_draw_menu_button.dart';
 import 'mi_draw_mobile_toolbar.dart';
+import 'mi_draw_style_panel.dart';
+import 'mi_draw_ui_tokens.dart';
 import 'mi_draw_zoom_controls.dart';
 import 'text_editor_overlay.dart';
 import 'tools/elbow_segment_editor.dart';
@@ -65,6 +69,12 @@ class MiDrawCanvas extends StatefulWidget {
     this.onMultiPointChanged,
     this.onPickImage,
     this.onLinkOpen,
+    this.onOpenFile,
+    this.onExport,
+    this.onImportLibrary,
+    this.onExportLibrary,
+    this.extraMenuItems = const <PopupMenuEntry<String>>[],
+    this.onExtraMenuItemSelected,
     this.onChange,
     this.collaborators = const <MiDrawCollaborator>[],
     super.key,
@@ -76,6 +86,28 @@ class MiDrawCanvas extends StatefulWidget {
 
   /// Optional callback invoked when the user activates an element's `link`.
   final ValueChanged<String>? onLinkOpen;
+
+  /// Optional callback invoked from the built-in menu (`MiDrawConfig.showMenu`)
+  /// when the user chooses Open `.excalidraw`.
+  final VoidCallback? onOpenFile;
+
+  /// Optional callback invoked from the built-in menu (`MiDrawConfig.showMenu`)
+  /// when the user chooses an export format.
+  final ValueChanged<MiDrawExportFormat>? onExport;
+
+  /// Optional callback passed to the built-in [MiDrawLibraryPanel]'s Import
+  /// button when opened from the built-in menu.
+  final VoidCallback? onImportLibrary;
+
+  /// Optional callback passed to the built-in [MiDrawLibraryPanel]'s Export
+  /// button when opened from the built-in menu.
+  final VoidCallback? onExportLibrary;
+
+  /// Optional extra popup menu entries appended to the built-in menu button.
+  final List<PopupMenuEntry<String>> extraMenuItems;
+
+  /// Callback invoked when an entry from [extraMenuItems] is selected.
+  final ValueChanged<String>? onExtraMenuItemSelected;
 
   /// Optional listener receiving versioned [MiDrawChange] sync deltas from
   /// [controller].
@@ -149,6 +181,33 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
   bool _isMarqueeCandidate = false;
   Bounds? _marqueeBounds;
   Set<String> _marqueeBaseSelection = const <String>{};
+  bool _showBuiltInLibrary = false;
+  bool _showDesktopStylePanel = false;
+  final Object _stylePanelTapGroup = Object();
+  final GlobalKey _styleButtonKey = GlobalKey();
+  final GlobalKey _overlayStackKey = GlobalKey();
+  Rect? _styleButtonRect;
+
+  void _toggleDesktopStylePanel() {
+    if (_showDesktopStylePanel) {
+      setState(() => _showDesktopStylePanel = false);
+      return;
+    }
+    Rect? anchorRect;
+    final btnBox =
+        _styleButtonKey.currentContext?.findRenderObject() as RenderBox?;
+    final stackBox =
+        _overlayStackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (btnBox != null && stackBox != null && btnBox.hasSize) {
+      final topLeft = btnBox.localToGlobal(Offset.zero, ancestor: stackBox);
+      anchorRect = topLeft & btnBox.size;
+    }
+    setState(() {
+      _styleButtonRect = anchorRect;
+      _showDesktopStylePanel = true;
+    });
+  }
+
   TransformHandleType? _activeHandle;
   Map<String, ExcalidrawElement>? _moveInitialElements;
   bool _didMoveElements = false;
@@ -2106,34 +2165,222 @@ class MiDrawCanvasState extends State<MiDrawCanvas> {
       ),
     );
 
+    if (!config.showZoomControls && !config.showToolbar && !config.showMenu) {
+      return const <Widget>[];
+    }
+
     return <Widget>[
-      if (config.showZoomControls)
-        Align(
-          alignment: config.zoomControlsAlignment,
-          child: Padding(
-            padding: config.overlayPadding,
-            child: Theme(
+      Positioned.fill(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final isDesktop =
+                config.responsiveLayout &&
+                constraints.maxWidth >= MiDrawUiTokens.desktopBreakpoint;
+            final isWideDesktop =
+                config.responsiveLayout && constraints.maxWidth >= 1080;
+            final toolbarAlignment =
+                isDesktop && config.toolbarAlignment == Alignment.bottomCenter
+                ? Alignment.topCenter
+                : config.toolbarAlignment;
+            final openDownward =
+                toolbarAlignment == Alignment.topCenter ||
+                toolbarAlignment == Alignment.topLeft ||
+                toolbarAlignment == Alignment.topRight;
+            final showZoomControls =
+                config.showZoomControls &&
+                (!config.responsiveLayout || isDesktop);
+            final toolbarTopOffset =
+                isDesktop && config.showMenu && !isWideDesktop ? 66.0 : 12.0;
+            final overlayTopOffset =
+                toolbarTopOffset + (isDesktop ? 58.0 : 0.0);
+
+            return Theme(
               data: overlayTheme,
-              child: MiDrawZoomControls(controller: widget.controller),
-            ),
-          ),
-        ),
-      if (config.showToolbar)
-        Align(
-          alignment: config.toolbarAlignment,
-          child: Padding(
-            padding: config.overlayPadding,
-            child: Theme(
-              data: overlayTheme,
-              child: MiDrawMobileToolbar(
-                controller: widget.controller,
-                onPickImage: widget.onPickImage == null
-                    ? null
-                    : pickAndInsertImage,
+              child: Stack(
+                key: _overlayStackKey,
+                children: <Widget>[
+                  if (showZoomControls)
+                    Align(
+                      alignment: config.zoomControlsAlignment,
+                      child: Padding(
+                        padding: config.overlayPadding,
+                        child: MiDrawZoomControls(
+                          controller: widget.controller,
+                          showUndoRedo: isDesktop && config.showToolbar,
+                        ),
+                      ),
+                    ),
+                  if (config.showToolbar)
+                    Align(
+                      alignment: toolbarAlignment,
+                      child: Padding(
+                        padding:
+                            config.overlayPadding is EdgeInsets &&
+                                isDesktop &&
+                                toolbarAlignment == Alignment.topCenter
+                            ? EdgeInsets.fromLTRB(
+                                isWideDesktop ? 76 : 12,
+                                toolbarTopOffset,
+                                isWideDesktop ? 76 : 12,
+                                12,
+                              )
+                            : config.overlayPadding,
+                        child: MiDrawMobileToolbar(
+                          controller: widget.controller,
+                          showUndoRedo: !isDesktop,
+                          lockToolOnLeft: isDesktop,
+                          showShortcutBadges: isDesktop,
+                          openOverlaysDownward: openDownward,
+                          isStylePanelOpen: isDesktop
+                              ? _showDesktopStylePanel
+                              : null,
+                          stylePanelTapGroupId: isDesktop
+                              ? _stylePanelTapGroup
+                              : null,
+                          styleButtonKey: isDesktop ? _styleButtonKey : null,
+                          onToggleStylePanel: isDesktop
+                              ? _toggleDesktopStylePanel
+                              : null,
+                          onPickImage: widget.onPickImage == null
+                              ? null
+                              : pickAndInsertImage,
+                        ),
+                      ),
+                    ),
+                  if (config.showMenu)
+                    Align(
+                      alignment: config.menuAlignment,
+                      child: Padding(
+                        padding: config.overlayPadding,
+                        child: SafeArea(
+                          bottom: false,
+                          child: MiDrawMenuButton(
+                            controller: widget.controller,
+                            isLibraryOpen: _showBuiltInLibrary,
+                            onOpenFile: widget.onOpenFile,
+                            onExport: widget.onExport,
+                            onToggleLibrary: () => setState(
+                              () => _showBuiltInLibrary = !_showBuiltInLibrary,
+                            ),
+                            onPaste: pasteFromClipboard,
+                            extraMenuItems: widget.extraMenuItems,
+                            onExtraMenuItemSelected:
+                                widget.onExtraMenuItemSelected,
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (isDesktop &&
+                      config.showToolbar &&
+                      _showDesktopStylePanel &&
+                      !widget.controller.viewModeEnabled)
+                    Positioned(
+                      top:
+                          (_styleButtonRect?.bottom ?? overlayTopOffset - 10) +
+                          10,
+                      right: _styleButtonRect != null
+                          ? math.max(
+                              12,
+                              constraints.maxWidth - _styleButtonRect!.right,
+                            )
+                          : null,
+                      left: _styleButtonRect == null ? 12 : null,
+                      child: TapRegion(
+                        groupId: _stylePanelTapGroup,
+                        onTapOutside: (_) {
+                          if (_showDesktopStylePanel) {
+                            setState(() => _showDesktopStylePanel = false);
+                          }
+                        },
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxHeight: math.max(
+                              180,
+                              constraints.maxHeight -
+                                  ((_styleButtonRect?.bottom ??
+                                          overlayTopOffset - 10) +
+                                      10) -
+                                  (showZoomControls ? 76 : 16),
+                            ),
+                          ),
+                          child: SingleChildScrollView(
+                            child: MiDrawStylePanel(
+                              controller: widget.controller,
+                              showText: true,
+                              onClose: () => setState(
+                                () => _showDesktopStylePanel = false,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (config.showMenu && _showBuiltInLibrary)
+                    Positioned(
+                      top: isDesktop ? overlayTopOffset : 68,
+                      right: 12,
+                      child: MiDrawLibraryPanel(
+                        controller: widget.controller,
+                        onClose: () =>
+                            setState(() => _showBuiltInLibrary = false),
+                        onImportPressed: widget.onImportLibrary,
+                        onExportPressed: widget.onExportLibrary,
+                      ),
+                    ),
+                  if (_lastMultiPointCount != null)
+                    Positioned(
+                      top: isDesktop ? overlayTopOffset : 68,
+                      left: 12,
+                      right: 12,
+                      child: Center(
+                        child: MiDrawIsland(
+                          borderRadius: 20,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: <Widget>[
+                              Text(
+                                'Multi-titik: $_lastMultiPointCount titik',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: overlayTheme.colorScheme.onSurface,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              TextButton.icon(
+                                onPressed: finishDrawing,
+                                icon: const Icon(Icons.check, size: 16),
+                                label: const Text('Selesai'),
+                              ),
+                              IconButton(
+                                tooltip: 'Batal',
+                                icon: Icon(
+                                  Icons.close,
+                                  size: 18,
+                                  color:
+                                      overlayTheme.colorScheme.onSurfaceVariant,
+                                ),
+                                constraints: const BoxConstraints(
+                                  minWidth: MiDrawUiTokens.minTouchTarget,
+                                  minHeight: MiDrawUiTokens.minTouchTarget,
+                                ),
+                                onPressed: cancelDrawing,
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-            ),
-          ),
+            );
+          },
         ),
+      ),
     ];
   }
 }

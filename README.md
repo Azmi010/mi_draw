@@ -8,11 +8,13 @@ format (`.excalidraw` v2), written in pure Dart and rendered with
 > with the Excalidraw format. It is **not** affiliated with, endorsed by, or
 > sponsored by Excalidraw.
 
-> **Status:** **v0.4 (Sync-Ready)** — read/write `.excalidraw` v2 &
-> `.excalidrawlib`, deterministic rough & freehand geometry, interactive
-> editor with bound/elbow arrows, groups, frames, snapping, eraser, library
-> panel, versioned sync deltas with deterministic reconciliation, view-only
-> mode, remote collaborator cursor/laser overlays, and advanced PNG/SVG export.
+> **Status:** **v1.0 (Stable API)** — read/write `.excalidraw` v2 &
+> `.excalidrawlib`, embedded scene PNG/SVG round-trip, deterministic rough &
+> freehand geometry (`<= 2.84e-14 px` observed parity), responsive
+> Excalidraw-style floating UI (`MiDrawUiTokens`), bound/elbow arrows, groups,
+> frames, snapping, eraser, library panel, `SpatialIndex` viewport culling for
+> 2,000+ elements, versioned sync deltas with deterministic reconciliation,
+> view-only mode, and remote collaborator cursor/laser overlays.
 
 ## Quick Start
 
@@ -70,15 +72,20 @@ You can also export scenes directly from `MiDrawController`:
 
 ```dart
 final json = _controller.toJson();
-final svg = _controller.exportSvg();
-final pngBytes = await _controller.exportPng(scale: 2, background: true);
+final svg = _controller.exportSvg(embedScene: true);
+final pngBytes = await _controller.exportPng(
+  scale: 2,
+  background: true,
+  embedScene: true,
+);
 ```
 
 ### Editor Configuration & Theme
 
-Use `MiDrawCanvas` with `MiDrawConfig` to configure view-only mode, built-in
-toolbar/zoom overlays, and color theme (`MiDrawTheme.light`,
-`MiDrawTheme.dark`, or `MiDrawTheme.system`):
+Use `MiDrawCanvas` with `MiDrawConfig` to configure view-only mode, responsive
+built-in floating UI overlays (`showToolbar`, `showZoomControls`, `showMenu`),
+and color theme (`MiDrawTheme.light`, `MiDrawTheme.dark`, or
+`MiDrawTheme.system`):
 
 ```dart
 MiDrawCanvas(
@@ -87,6 +94,8 @@ MiDrawCanvas(
     viewMode: false,
     showToolbar: true,
     showZoomControls: true,
+    showMenu: true,
+    responsiveLayout: true,
     theme: MiDrawTheme.system,
   ),
 )
@@ -94,6 +103,18 @@ MiDrawCanvas(
 
 For full read-only behavior, allowed navigation/sync operations, and blocked
 mutations when `viewMode: true`, see [docs/view-mode.md](docs/view-mode.md).
+
+## Documentation
+
+- **Frozen Public API (v1.0):** [docs/api-reference.md](docs/api-reference.md)
+- **Guides, Recipes & FAQ:** [docs/guides.md](docs/guides.md)
+- **Real-Time Sync Delta Spec:** [docs/sync-delta-spec.md](docs/sync-delta-spec.md)
+- **View-Only Mode Contract:** [docs/view-mode.md](docs/view-mode.md)
+- **Geometry Parity Report:** [docs/geometry-parity-report.md](docs/geometry-parity-report.md)
+- **Accessibility Checklist:** [docs/accessibility-checklist.md](docs/accessibility-checklist.md)
+- **Contributing Guide:** [CONTRIBUTING.md](CONTRIBUTING.md)
+- **Release Checklist:** [docs/RELEASING.md](docs/RELEASING.md)
+- **Architecture Decision Records (ADRs):** [docs/adr/README.md](docs/adr/README.md)
 
 ## Architecture
 
@@ -103,9 +124,10 @@ mutations when `viewMode: true`, see [docs/view-mode.md](docs/view-mode.md).
 - `lib/src/render/`: `CustomPainter` layers with lazy per-element `ShapeCache`,
   viewport culling, `MiDrawViewer`, `MiDrawController`, and PNG/SVG export.
 - `lib/src/editor/`: Interactive editor (`MiDrawCanvas`, `MiDrawConfig`,
-  `MiDrawTheme`, `MiDrawMobileToolbar`, `MiDrawStylePanel`, `MiDrawColorPanel`,
-  `MiDrawTextPanel`, `MiDrawLibraryPanel`, `MiDrawZoomControls`,
-  `MiDrawTextOverlay`, `ElbowSegmentEditor`, and explicit gesture arena).
+  `MiDrawTheme`, `MiDrawUiTokens`, `MiDrawMobileToolbar`, `MiDrawStylePanel`,
+  `MiDrawColorPanel`, `MiDrawTextPanel`, `MiDrawLibraryPanel`,
+  `MiDrawMenuButton`, `MiDrawZoomControls`, `MiDrawTextOverlay`,
+  `ElbowSegmentOverlay`, and explicit gesture arena).
 
 ### Desktop Keyboard Shortcuts
 
@@ -145,15 +167,16 @@ final controllerA = MiDrawController(
 To display remote participant cursors and laser trails, pass
 `List<MiDrawCollaborator>` to `MiDrawCanvas(collaborators: ...)`.
 
-## Format Compatibility & Known Limitations (v0.4)
+## Format Compatibility & Known Limitations (v1.0)
 
 - **Reference schema:** `@excalidraw/excalidraw@0.18.1` (`version: 2`,
-  `VERSIONS.excalidraw = 2`). Unknown properties and unsupported element types
-  (`embeddable`, `iframe`, `magicframe`, and future types) are preserved opaquely
-  on load/save round-trip and are intentionally not rendered.
+  `VERSIONS.excalidraw = 2`, `VERSIONS.excalidrawLibrary = 2`). Unknown
+  properties and unsupported element types (`embeddable`, `iframe`,
+  `magicframe`, and future types) are preserved opaquely on load/save
+  round-trip and are intentionally not rendered.
 - **Bundled fonts:** `Nunito` (`fontFamily: 6`, weight `500`), `Lilita One`
   (`fontFamily: 7`), and `Comic Shanns Mono` (`fontFamily: 8`) are bundled as
-  unmodified upstream `.ttf` assets.
+  unmodified upstream `.ttf` assets (~422.6 KB total).
 - **Unbundled fonts & text metrics:** `Excalifont` (`5`, Excalidraw's default
   `.woff2`-only font), `Virgil` (`1`), `Helvetica` (`2`), `Cascadia` (`3`),
   `Xiaolai SC` (`100`, 21.2 MB CJK), and system Emoji are **not** bundled. Text
@@ -164,10 +187,11 @@ To display remote participant cursors and laser trails, pass
   - Text with `autoResize: true` is laid out without forced mid-line wrapping or
     tight box clipping so fallback fonts wider than `Excalifont` do not wrap or
     clip unexpectedly.
-- **Deferred to later milestones:**
-  - Embedded scene data inside PNG/SVG exports (v1.0).
-  - Linear element `getElementBounds` currently uses `points` directly rather
-    than Rough.js curve/arrowhead ops.
+- **Known geometry parity notes:** Observed max error across the 36-file
+  corpus is `2.842e-14 px` against the `1e-6 px` tolerance (see
+  [docs/geometry-parity-report.md](docs/geometry-parity-report.md)). Linear
+  element `getElementBounds` uses `points` directly rather than Rough.js
+  curve/arrowhead ops.
 
 ## License
 

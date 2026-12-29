@@ -1,9 +1,9 @@
-# Spesifikasi Format Delta Sinkronisasi (`mi_draw` v0.4)
+# Sync Delta Format Specification (`mi_draw` v0.4)
 
 - **Status:** Accepted (T4.01)
-- **Tanggal:** 24 Desember 2026
-- **Versi Acuan Excalidraw:** `@excalidraw/excalidraw@0.18.1` (skema dokumen `v2`)
-- **Dokumen Terkait:**
+- **Date:** 2026-12-24
+- **Reference Excalidraw Version:** `@excalidraw/excalidraw@0.18.1` (document schema `v2`)
+- **Related Documents:**
   - [PRD.md](../PRD.md) (`FR-10`, `FR-11`, `NFR-03`)
   - [TASKS.md](../TASKS.md) (`T4.01`–`T4.07`)
   - [ADR-0006](./adr/0006-sync-compatible-delta-history-and-schema-migration.md)
@@ -11,103 +11,103 @@
 
 ---
 
-## 1. Tujuan & Ruang Lingkup
+## 1. Purpose & Scope
 
-Dokumen ini menetapkan spesifikasi format **delta sinkronisasi** (`MiDrawChange` dan `MiDrawElementDelta`) yang dipancarkan oleh `MiDrawController.onChange` (`T4.02`) dan dikonsumsi oleh `reconcileElements` (`T4.03`–`T4.04`) serta `applyRemoteChanges` (`T4.05`).
+This document defines the **sync delta** wire format (`MiDrawChange` and `MiDrawElementDelta`) emitted by `MiDrawController.onChange` (`T4.02`) and consumed by `reconcileElements` (`T4.03`–`T4.04`) and `applyRemoteChanges` (`T4.05`).
 
-### Dalam cakupan
-- Kontrak metadata wajib per elemen: `id`, `version`, `versionNonce`, `isDeleted`, `index`, dan `updated`.
-- Struktur envelope JSON & Dart murni (`lib/src/core/sync/`, bebas Flutter/`dart:ui`).
-- Pemisahan tegas antara **sync delta** (berversi, untuk jaringan/klien lain) dan **history delta** (`ElementsChange`, tanpa versi, untuk undo/redo lokal).
-- Aturan rekonsiliasi, coalescing/throttle, pencegahan echo loop, dan penanganan edge case.
+### In scope
+- Required per-element metadata contract: `id`, `version`, `versionNonce`, `isDeleted`, `index`, and `updated`.
+- Pure-Dart & JSON envelope structure (`lib/src/core/sync/`, zero Flutter/`dart:ui` imports).
+- Strict separation between **sync deltas** (versioned, for network/other clients) and **history deltas** (`ElementsChange`, unversioned, for local undo/redo).
+- Reconciliation rules, coalescing/throttling, echo-loop prevention, and edge-case handling.
 
-### Di luar cakupan
-- Protokol transport (WebSocket, WebRTC, HTTP, Firestore, dsb.).
-- Server kolaborasi, autentikasi, atau penyimpanan persisten.
-- Penggabungan CRDT internal (Yjs/Automerge) — sumber kebenaran tetap model `version` + `versionNonce` Excalidraw (`PRD.md` Non-Goals & Prinsip 1).
+### Out of scope
+- Transport protocols (WebSocket, WebRTC, HTTP, Firestore, etc.).
+- Collaboration servers, authentication, or persistent storage.
+- Internal CRDT merging (Yjs/Automerge) — Excalidraw's `version` + `versionNonce` model remains the single source of truth (`PRD.md` Non-Goals & Principle 1).
 
 ---
 
-## 2. Pemisahan `Sync Delta` vs `History Delta`
+## 2. Separation of `Sync Delta` vs. `History Delta`
 
-Sesuai [ADR-0006](./adr/0006-sync-compatible-delta-history-and-schema-migration.md), keduanya berbagi pipeline deteksi perubahan `Store` (`versionNonce` diffing $O(N)$), tetapi memiliki representasi berbeda:
+Per [ADR-0006](./adr/0006-sync-compatible-delta-history-and-schema-migration.md), both share the `Store` change-detection pipeline ($O(N)$ `versionNonce` diffing), but use distinct representations:
 
-| Aspek | History Delta (`ElementsChange`) | Sync Delta (`MiDrawChange`) |
+| Aspect | History Delta (`ElementsChange`) | Sync Delta (`MiDrawChange`) |
 |---|---|---|
-| Lokasi | `lib/src/core/history/` | `lib/src/core/sync/` (target `T4.02`–`T4.05`) |
-| Tujuan | Stack undo/redo lokal (`History`) | Event `onChange` & rekonsiliasi antar klien |
-| Granularitas | Properti (`PropDelta`: `deleted`/`inserted`) | Snapshot elemen pasca-mutasi (`ExcalidrawElement`) |
-| `id`, `version`, `versionNonce`, `updated`, `seed` | **Dibuang** (`ElementsChange.strippedProps`) | **Wajib dipertahankan** utuh |
-| Mutasi saat undo/redo | Membuat `version`, `versionNonce`, `updated` baru via `bumpElementVersion` | Dipancarkan ulang sebagai perubahan baru sehingga peer menerimanya |
-| Pengaruh perubahan remote | `CaptureUpdateAction.never` (tidak masuk `undoStack`) | Tidak di-echo kembali ke `onChange` outbound |
+| Location | `lib/src/core/history/` | `lib/src/core/sync/` (`T4.02`–`T4.05`) |
+| Purpose | Local undo/redo stack (`History`) | `onChange` events & cross-client reconciliation |
+| Granularity | Property-level (`PropDelta`: `deleted`/`inserted`) | Post-mutation element snapshot (`ExcalidrawElement`) |
+| `id`, `version`, `versionNonce`, `updated`, `seed` | **Stripped** (`ElementsChange.strippedProps`) | **Must be preserved** intact |
+| Mutation on undo/redo | Generates new `version`, `versionNonce`, `updated` via `bumpElementVersion` | Re-emitted as a new change so peers receive it |
+| Effect of remote changes | `CaptureUpdateAction.never` (excluded from `undoStack`) | Not echoed back to outbound `onChange` |
 
-> **Alasan memilih snapshot elemen pasca-mutasi untuk wire delta:** `reconcileElements` di Excalidraw `v0.18.1` beroperasi per-elemen (membandingkan `version` dan `versionNonce` dari elemen lengkap). Mengirim snapshot elemen penuh menghilangkan risiko *partial state* ketika paket datang di luar urutan atau peer belum memiliki elemen tersebut, serta menjamin kompatibilitas round-trip dengan tipe elemen opak (`embeddable`, `iframe`, `magicframe`, atau tipe masa depan).
-
----
-
-## 3. Metadata Wajib Per Elemen
-
-Setiap elemen di dalam delta sinkronisasi wajib membawa field berikut (mengikuti `ExcalidrawElement` di `lib/src/core/model/excalidraw_element.dart`):
-
-| Field | Tipe | Invarian | Sumber di `mi_draw` |
-|---|---|---|---|
-| `id` | `String` | Non-empty, unik per elemen dalam satu scene. Tidak pernah berubah sepanjang hidup elemen. | `ExcalidrawElement.id` |
-| `version` | `int` | Monotonik naik (`>= 1`). Setiap mutasi lokal (termasuk soft-delete, undo, redo) menaikkan `version` minimal `+1`. | `bumpElementVersion` / `mutateElement` |
-| `versionNonce` | `int` | Integer non-negatif 31-bit (`0 <= n < 0x7fffffff`), kompatibel dengan `randomInteger()` Excalidraw. **Harus berbeda** dari nilai sebelumnya saat `version` dinaikkan. | `generateVersionNonce(exclude: prev)` |
-| `isDeleted` | `bool` | Tombstone soft-delete. Elemen yang dihapus **tidak dibuang** dari delta maupun `Store.snapshot`, melainkan dikirim dengan `isDeleted: true`. | `softDeleteElement` |
-| `index` | `String?` | Kunci urutan z-order fractional index base-62 (`'0'..'9','A'..'Z','a'..'z'`), valid menurut `fractional_index.dart`. | `lib/src/core/z_order/` |
-| `updated` | `int` | Timestamp epoch milliseconds saat mutasi terjadi. **Hanya informasional**; tidak pernah dipakai untuk resolusi konflik. | `DateTime.now().millisecondsSinceEpoch` |
+> **Why post-mutation element snapshots are used for wire deltas:** `reconcileElements` in Excalidraw `v0.18.1` operates per element (comparing `version` and `versionNonce` on complete elements). Sending full element snapshots eliminates *partial state* risk when packets arrive out of order or a peer does not yet have the element, and guarantees round-trip compatibility with opaque element types (`embeddable`, `iframe`, `magicframe`, or future types).
 
 ---
 
-## 4. Struktur Data & Skema JSON
+## 3. Required Per-Element Metadata
 
-### 4.1 Klasifikasi Operasi Elemen (`MiDrawElementDeltaKind`)
+Every element in a sync delta must carry the following fields (matching `ExcalidrawElement` in `lib/src/core/model/excalidraw_element.dart`):
+
+| Field | Type | Invariant | Source in `mi_draw` |
+|---|---|---|---|
+| `id` | `String` | Non-empty, unique per element in a scene. Never changes during the element's lifetime. | `ExcalidrawElement.id` |
+| `version` | `int` | Monotonically increasing (`>= 1`). Every local mutation (including soft-delete, undo, redo) increments `version` by at least `+1`. | `bumpElementVersion` / `mutateElement` |
+| `versionNonce` | `int` | Non-negative 31-bit integer (`0 <= n < 0x7fffffff`), compatible with Excalidraw's `randomInteger()`. **Must differ** from the previous value when `version` is bumped. | `generateVersionNonce(exclude: prev)` |
+| `isDeleted` | `bool` | Soft-delete tombstone. Deleted elements are **not removed** from deltas or `Store.snapshot`; they are sent with `isDeleted: true`. | `softDeleteElement` |
+| `index` | `String?` | Base-62 fractional-index z-order key (`'0'..'9','A'..'Z','a'..'z'`), valid per `fractional_index.dart`. | `lib/src/core/z_order/` |
+| `updated` | `int` | Epoch milliseconds timestamp when the mutation occurred. **Informational only**; never used for conflict resolution. | `DateTime.now().millisecondsSinceEpoch` |
+
+---
+
+## 4. Data Structures & JSON Schema
+
+### 4.1 Element Operation Kind (`MiDrawElementDeltaOp`)
 
 ```text
-added    : elemen belum ada di snapshot sebelumnya (atau berubah dari isDeleted: true -> false)
-updated  : elemen sudah ada dan tetap isDeleted: false, tetapi versionNonce/properti berubah
-removed  : elemen berubah dari isDeleted: false -> true (soft-delete tombstone)
+added    : element did not exist in the previous snapshot (or changed from isDeleted: true -> false)
+updated  : element existed and remained isDeleted: false, with changed versionNonce/properties
+removed  : element changed from isDeleted: false -> true (soft-delete tombstone)
 ```
 
-### 4.2 Asal Perubahan (`MiDrawChangeSource`)
+### 4.2 Change Source (`MiDrawChangeSource`)
 
 ```text
-local    : mutasi langsung oleh pengguna di instance ini (gambar, drag, properti, hapus, paste, dsb.)
-history  : mutasi hasil undo() atau redo() lokal (tetap menaikkan version & dipancarkan ke peer)
-remote   : mutasi hasil applyRemoteChanges() (secara default TIDAK memicu echo outbound)
+local    : direct user mutation on this instance (draw, drag, style, delete, paste, etc.)
+history  : mutation from local undo() or redo() (still bumps version & emits to peers)
+remote   : mutation from applyRemoteChanges() (does NOT trigger outbound echo by default)
 ```
 
-### 4.3 Envelope `MiDrawChange`
+### 4.3 `MiDrawChange` Envelope
 
-Satu event `onChange` membawa envelope `MiDrawChange`:
+Each `onChange` event carries a `MiDrawChange` envelope:
 
-| Field | Tipe | Wajib | Keterangan |
+| Field | Type | Required | Description |
 |---|---|---|---|
-| `type` | `String` | Ya | Konstanta `"mi_draw/delta"`. |
-| `schemaVersion` | `int` | Ya | Versi format delta saat ini: `1`. |
-| `source` | `String` | Ya | `"local"`, `"history"`, atau `"remote"`. |
-| `timestamp` | `int` | Ya | Epoch ms saat batch delta dibuat (informasional). |
-| `isCommitted` | `bool` | Ya | `true` untuk commit final (`CaptureUpdateAction.immediately`); `false` untuk frame interaktif (`CaptureUpdateAction.eventually`). |
-| `deltas` | `List<MiDrawElementDelta>` | Ya | Daftar delta elemen pasca-mutasi (unik per `id` setelah coalescing). |
-| `elements` | `List<Map<String, Object?>>?` | Tidak | Opsional snapshot scene penuh (diisi saat listener meminta snapshot bersama delta, `T4.02`). |
-| `files` | `Map<String, BinaryFileData>?` | Tidak | Opsional penambahan/pembaruan `BinaryFiles` yang direferensikan elemen `image` baru. |
+| `type` | `String` | Yes | Constant `"mi_draw/delta"`. |
+| `schemaVersion` | `int` | Yes | Current delta format version: `1`. |
+| `source` | `String` | Yes | `"local"`, `"history"`, or `"remote"`. |
+| `timestamp` | `int` | Yes | Epoch ms when the delta batch was created (informational). |
+| `isCommitted` | `bool` | Yes | `true` for final commits (`CaptureUpdateAction.immediately`); `false` for interactive frames (`CaptureUpdateAction.eventually`). |
+| `deltas` | `List<MiDrawElementDelta>` | Yes | List of post-mutation element deltas (unique per `id` after coalescing). |
+| `elements` | `List<Map<String, Object?>>?` | No | Optional full scene snapshot (populated when listeners request snapshots alongside deltas, `T4.02`). |
+| `files` | `Map<String, BinaryFileData>?` | No | Optional added/updated `BinaryFiles` referenced by new `image` elements. |
 
-### 4.4 Item `MiDrawElementDelta`
+### 4.4 `MiDrawElementDelta` Item
 
-| Field | Tipe | Wajib | Keterangan |
+| Field | Type | Required | Description |
 |---|---|---|---|
-| `op` | `String` | Ya | `"added"`, `"updated"`, atau `"removed"`. |
-| `id` | `String` | Ya | Harus sama dengan `element.id`. |
-| `version` | `int` | Ya | Harus sama dengan `element.version`. |
-| `versionNonce` | `int` | Ya | Harus sama dengan `element.versionNonce`. |
-| `isDeleted` | `bool` | Ya | Harus sama dengan `element.isDeleted`. |
-| `index` | `String?` | Tidak | Harus sama dengan `element.index` (bila ada). |
-| `element` | `Map<String, Object?>` | Ya | Representasi JSON lengkap hasil `ExcalidrawElement.toJson()` (termasuk properti tak dikenal). |
+| `op` | `String` | Yes | `"added"`, `"updated"`, or `"removed"`. |
+| `id` | `String` | Yes | Must match `element.id`. |
+| `version` | `int` | Yes | Must match `element.version`. |
+| `versionNonce` | `int` | Yes | Must match `element.versionNonce`. |
+| `isDeleted` | `bool` | Yes | Must match `element.isDeleted`. |
+| `index` | `String?` | No | Must match `element.index` (when present). |
+| `element` | `Map<String, Object?>` | Yes | Full JSON representation from `ExcalidrawElement.toJson()` (including unknown properties). |
 
-> **Redundansi terkendali:** `id`, `version`, `versionNonce`, `isDeleted`, dan `index` tersedia di level atas `MiDrawElementDelta` agar router/transport/server dapat menginspeksi, menyaring, atau mendeduplikasi delta **tanpa** mem-parse seluruh payload `element`.
+> **Controlled redundancy:** `id`, `version`, `versionNonce`, `isDeleted`, and `index` are duplicated at the top level of `MiDrawElementDelta` so routers, transports, and servers can inspect, filter, or deduplicate deltas **without** parsing the full `element` payload.
 
-### 4.5 Contoh Payload JSON
+### 4.5 Example JSON Payload
 
 ```json
 {
@@ -195,76 +195,76 @@ Satu event `onChange` membawa envelope `MiDrawChange`:
 }
 ```
 
-*(Field standar pada `el-rect-2` dan `el-note-old` diringkas pada contoh di atas; implementasi aktual selalu mengirim hasil lengkap `toJson()`.)*
+*(Standard fields on `el-rect-2` and `el-note-old` are abbreviated in the example above; the actual implementation always emits the full `toJson()` output.)*
 
 ---
 
-## 5. Kontrak Rekonsiliasi (`T4.03`–`T4.05`)
+## 5. Reconciliation Contract (`T4.03`–`T4.05`)
 
-Aturan resolusi konflik mengikuti `reconcileElements` di Excalidraw `v0.18.1`:
+Conflict resolution rules match `reconcileElements` in Excalidraw `v0.18.1`:
 
-1. **Perlindungan edit lokal yang sedang berlangsung (`T4.05`):**
-   Elemen remote **ditolak sementara** bila `id`-nya sedang aktif diedit secara lokal (misalnya `editingTextElement`, target resize/rotate/move/freedraw aktif, atau `newElement`).
-2. **Perbandingan `version`:**
-   - `local.version > remote.version` → pertahankan `local`.
-   - `remote.version > local.version` → terima `remote`.
-3. **Tie-break `versionNonce` (saat `local.version == remote.version`):**
-   - `local.versionNonce < remote.versionNonce` → pertahankan `local` (nilai `versionNonce` **lebih kecil menang**, sesuai Excalidraw `v0.18.1`).
-   - `remote.versionNonce < local.versionNonce` → terima `remote`.
-   - `local.versionNonce == remote.versionNonce` → identik (no-op idempoten).
-4. **Elemen remote baru:**
-   Bila `id` belum ada di lokal, terima elemen remote (termasuk bila `isDeleted: true`, agar tombstone tidak hilang dan mencegah elemen hidup kembali pada rekonsiliasi berikutnya).
-5. **Urutan z-order / `index` (`T4.04`):**
-   - Hasil rekonsiliasi diurutkan dengan `orderByFractionalIndex`.
-   - Bila dua elemen memiliki `index` bentrok atau tidak valid, jalankan `syncInvalidIndices` secara deterministik (tie-break konsisten di semua klien).
+1. **In-progress local edit protection (`T4.05`):**
+   A remote element is **temporarily skipped** while its `id` is actively being edited locally (e.g. `editingTextElement`, active resize/rotate/move/freedraw target, or `newElement`).
+2. **`version` comparison:**
+   - `local.version > remote.version` → keep `local`.
+   - `remote.version > local.version` → accept `remote`.
+3. **`versionNonce` tie-break (when `local.version == remote.version`):**
+   - `local.versionNonce < remote.versionNonce` → keep `local` (**smaller `versionNonce` wins**, matching Excalidraw `v0.18.1`).
+   - `remote.versionNonce < local.versionNonce` → accept `remote`.
+   - `local.versionNonce == remote.versionNonce` → identical (idempotent no-op).
+4. **New remote elements:**
+   If `id` does not exist locally, accept the remote element (including when `isDeleted: true`, so tombstones are preserved and deleted elements are not resurrected during subsequent reconciliations).
+5. **Z-order / `index` ordering (`T4.04`):**
+   - Reconciled output is sorted with `orderByFractionalIndex`.
+   - If two elements have colliding or invalid `index` keys, `syncInvalidIndices` runs deterministically so all clients converge on the same order.
 
 ---
 
-## 6. Aturan Coalescing, Throttle, & Pencegahan Loop (`T4.02`)
+## 6. Coalescing, Throttling & Echo-Loop Prevention (`T4.02`)
 
-1. **Coalescing per `id`:**
-   Jika elemen yang sama bermutasi beberapa kali dalam satu jendela throttle (misalnya 60 Hz drag ticks), hanya delta **terbaru** (dengan `version` tertinggi / `versionNonce` terbaru) yang dikirim.
-2. **Transisi operasi saat coalescing:**
-   - `added` + `updated` → tetap `added` (dengan elemen terbaru).
-   - `added` + `removed` → tetap dikirim sebagai `removed` jika `added` sebelumnya sudah sempat terkirim, atau **dibatalkan** bila keduanya terjadi dalam jendela buffer yang sama sebelum flush pertama.
-   - `updated` + `removed` → menjadi `removed` (dengan elemen terbaru).
-   - `removed` + `added` (misalnya undo hapus dalam satu batch) → menjadi `updated` atau `added` dengan `version` terbaru.
+1. **Per-`id` coalescing:**
+   If the same element mutates multiple times within a throttle window (e.g. 60 Hz drag ticks), only the **latest** delta (highest `version` / latest `versionNonce`) is emitted.
+2. **Operation transitions during coalescing:**
+   - `added` + `updated` → stays `added` (with the latest element).
+   - `added` + `removed` → sent as `removed` if `added` was already flushed earlier, or **dropped** if both occurred in the same buffer window before the first flush.
+   - `updated` + `removed` → becomes `removed` (with the latest element).
+   - `removed` + `added` (e.g. undoing a delete within the same batch) → becomes `updated` or `added` with the latest `version`.
 3. **Commit flush:**
-   Event `CaptureUpdateAction.immediately` (misalnya pointer-up) harus mengizinkan flush segera agar peer menerima state akhir tanpa tertahan throttle.
-4. **Pencegahan echo loop:**
-   Mutasi dari `applyRemoteChanges` menggunakan `CaptureUpdateAction.never` dan `source: remote`, sehingga **tidak boleh** dipancarkan ulang sebagai delta outbound lokal.
+   `CaptureUpdateAction.immediately` events (e.g. pointer-up) should allow immediate flushing so peers receive the final committed state without waiting for the throttle timer.
+4. **Echo-loop prevention:**
+   Mutations from `applyRemoteChanges` use `CaptureUpdateAction.never` and `source: remote`, so they **must not** be re-emitted as outbound local deltas.
 
 ---
 
-## 7. Penanganan Kasus Tepi & Validasi
+## 7. Edge Cases & Validation
 
-| Kasus | Perilaku Wajib |
+| Case | Required Behavior |
 |---|---|
-| `version` negatif atau hilang di payload masuk | Normalisasi ke minimal `1` (atau tolak item bila payload JSON korup). |
-| `versionNonce` di luar rentang atau hilang | Diperlakukan sebagai `0` untuk perbandingan hanya bila parser toleran diaktifkan; mutasi lokal baru wajib menghasilkan nilai `0 <= n < 0x7fffffff`. |
-| Elemen `embeddable`, `iframe`, `magicframe`, atau `type` masa depan | Disimpan sebagai `OpaqueElement` dan diteruskan utuh beserta seluruh properti tak dikenalnya (`T1.05`). |
-| Metadata header (`id`/`version`/`versionNonce`/`isDeleted`) tidak cocok dengan field di dalam `element` | **Tolak** item delta tersebut (validation error) atau laporkan diagnostik; jangan diam-diam mencampur metadata yang bertentangan. |
-| Clock skew (`updated` berbeda antar perangkat) | Diabaikan oleh logika rekonsiliasi; konflik hanya ditentukan oleh `version` dan `versionNonce`. |
-| Elemen `isDeleted: true` datang untuk `id` yang tidak dikenal lokal | Tetap diterima sebagai tombstone (tidak dirender) agar konsisten dengan state global. |
-| Urutan kedatangan paket tidak berurutan / duplikat | Bersifat **idempoten** karena perbandingan `version` + `versionNonce` bersifat deterministik dan komutatif. |
+| Negative or missing `version` in incoming payload | Normalize to at least `1` (or reject the item if the JSON payload is corrupt). |
+| Out-of-range or missing `versionNonce` | Treated as `0` for comparison only when tolerant parsing is enabled; new local mutations must produce `0 <= n < 0x7fffffff`. |
+| `embeddable`, `iframe`, `magicframe`, or future element `type` | Preserved as `ExcalidrawOpaqueElement` and forwarded intact with all unknown properties (`T1.05`). |
+| Header metadata (`id`/`version`/`versionNonce`/`isDeleted`) mismatches inner `element` fields | **Reject** the delta item (validation error) or emit a diagnostic; never silently mix conflicting metadata. |
+| Clock skew (`updated` differs across devices) | Ignored by reconciliation; conflicts are decided strictly by `version` and `versionNonce`. |
+| `isDeleted: true` arrives for an unknown local `id` | Still accepted as a tombstone (not rendered) to stay consistent with global state. |
+| Out-of-order / duplicate packet delivery | **Idempotent**, because `version` + `versionNonce` comparison is deterministic and commutative. |
 
 ---
 
-## 8. Rancangan Tipe Dart Murni (`lib/src/core/sync/`, target `T4.02`–`T4.05`)
+## 8. Pure-Dart Type Design (`lib/src/core/sync/`, `T4.02`–`T4.05`)
 
-Seluruh tipe berada di `lib/src/core/sync/` tanpa import `package:flutter` atau `dart:ui`:
+All types live in `lib/src/core/sync/` with zero `package:flutter` or `dart:ui` imports:
 
 - `enum MiDrawElementDeltaOp { added, updated, removed }`
 - `enum MiDrawChangeSource { local, history, remote }`
 - `class MiDrawElementDelta` — `op`, `id`, `version`, `versionNonce`, `isDeleted`, `index`, `element` (`ExcalidrawElement`), `toJson()`, `fromJson()`
-- `class MiDrawChange` — `type` (`'mi_draw/delta'`), `schemaVersion` (`1`), `source`, `timestamp`, `isCommitted`, `deltas`, `files`, `snapshotElements` (opsional), `toJson()`, `fromJson()`
-- `reconcileElements(...)` — pure function di `lib/src/core/sync/reconcile.dart` (`T4.03`–`T4.04`).
+- `class MiDrawChange` — `type` (`'mi_draw/delta'`), `schemaVersion` (`1`), `source`, `timestamp`, `isCommitted`, `deltas`, `files`, `snapshotElements` (optional), `toJson()`, `fromJson()`
+- `reconcileElements(...)` — pure function in `lib/src/core/sync/reconcile.dart` (`T4.03`–`T4.04`).
 
 ---
 
-## 9. Ringkasan Kriteria Selesai (`T4.01`)
+## 9. Completion Summary (`T4.01`)
 
-- [x] Spesifikasi metadata wajib (`id`, `version`, `versionNonce`, `isDeleted`, `index`, `updated`) terdokumentasi.
-- [x] Format envelope JSON & Dart murni terdokumentasi lengkap dengan contoh.
-- [x] Pemisahan terhadap `ElementsChange` (history) ditegaskan sesuai ADR-0006.
-- [x] Kontrak rekonsiliasi, coalescing/throttle, pencegahan loop, dan kasus tepi ditetapkan sebagai dasar `T4.02`–`T4.07`.
+- [x] Required metadata contract (`id`, `version`, `versionNonce`, `isDeleted`, `index`, `updated`) documented.
+- [x] JSON & pure-Dart envelope format documented with examples.
+- [x] Separation from `ElementsChange` (history) established per ADR-0006.
+- [x] Reconciliation, coalescing/throttling, loop prevention, and edge cases specified as the foundation for `T4.02`–`T4.07`.

@@ -19,8 +19,8 @@ open-source projects (see THIRD_PARTY_LICENSES for full license texts):
    https://github.com/steveruizok/perfect-freehand
    License: MIT
 
-This package also bundles (or is configured to bundle) the following unmodified
-upstream fonts (see THIRD_PARTY_LICENSES for full license texts and notices):
+This package also bundles the following unmodified upstream fonts (see
+THIRD_PARTY_LICENSES for full license texts and notices):
 
 1. Nunito (v3.602, Nunito[wght].ttf)
    https://github.com/googlefonts/nunito

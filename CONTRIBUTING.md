@@ -17,14 +17,21 @@ Thank you for your interest in contributing to `mi_draw`!
 
 ## Development Checks
 
-Run these checks locally before opening a pull request:
+Run these checks locally before opening a pull request (matching `.github/workflows/ci.yml`):
 
 ```bash
+dart format lib test tool example/lib example/test
 dart format --output=none --set-exit-if-changed lib test tool example/lib example/test
 dart run tool/check_core_imports.dart
 flutter analyze --fatal-infos
-flutter test
+flutter analyze --fatal-infos example
+flutter test --coverage
+cd example && flutter test
 ```
+
+> **Note:** `spikes/` and `test/fixtures/oracle/` are gitignored and not
+> present in CI. Any test reading oracle/spike files must check `existsSync()`
+> and call `markTestSkipped(...)` when absent.
 
 ## Oracle Fixtures
 
@@ -33,6 +40,12 @@ When adding or updating `.excalidraw` fixtures in `test/fixtures/`, regenerate t
 ```bash
 dart run tool/regenerate_oracle.dart
 ```
+
+## Documentation & ADRs
+
+- Record notable architectural decisions as ADRs in `docs/adr/`.
+- Keep [docs/api-reference.md](./docs/api-reference.md) in sync with any public API changes (breaking changes require a major version bump under semver).
+- Follow [docs/RELEASING.md](./docs/RELEASING.md) for releases.
 
 ## License
 

@@ -73,7 +73,7 @@ Scene buildShowcaseScene() => Scene(
       id: 'header-badge',
       fileId: 'header-badge',
       status: ImageStatus.saved,
-      x: 218,
+      x: 94,
       y: 12,
       width: 36,
       height: 36,
@@ -82,7 +82,7 @@ Scene buildShowcaseScene() => Scene(
     ExcalidrawTextElement(
       id: 'header-title',
       text: 'mi_draw',
-      x: 262,
+      x: 138,
       y: 6,
       width: 165,
       height: 44,
@@ -96,7 +96,7 @@ Scene buildShowcaseScene() => Scene(
     ),
     ExcalidrawFreedrawElement(
       id: 'header-underline',
-      x: 262,
+      x: 138,
       y: 47,
       points: const <Point2D>[
         Point2D(0, 2),
@@ -114,9 +114,9 @@ Scene buildShowcaseScene() => Scene(
     ExcalidrawTextElement(
       id: 'header-subtitle',
       text: 'Native Flutter Excalidraw-compatible canvas',
-      x: 130,
+      x: 10,
       y: 58,
-      width: 380,
+      width: 340,
       height: 22,
       fontSize: 14,
       fontFamily: 6,
@@ -130,10 +130,10 @@ Scene buildShowcaseScene() => Scene(
     // Node 1: JSON Scene (hachure green rounded rectangle)
     ExcalidrawRectangleElement(
       id: 'node-json',
-      x: 20,
-      y: 155,
-      width: 145,
-      height: 72,
+      x: 102,
+      y: 108,
+      width: 156,
+      height: 64,
       seed: 10,
       strokeColor: '#2f9e44',
       backgroundColor: '#b2f2bb',
@@ -144,9 +144,9 @@ Scene buildShowcaseScene() => Scene(
     ExcalidrawTextElement(
       id: 'node-json-label',
       text: 'JSON Scene',
-      x: 28,
-      y: 178,
-      width: 129,
+      x: 112,
+      y: 127,
+      width: 136,
       height: 26,
       fontSize: 18,
       fontFamily: 6,
@@ -159,9 +159,9 @@ Scene buildShowcaseScene() => Scene(
     // Arrow: JSON Scene -> Render?
     ExcalidrawArrowElement(
       id: 'arr-json-render',
-      x: 168,
-      y: 191,
-      points: const <Point2D>[Point2D(0, 0), Point2D(64, 0)],
+      x: 180,
+      y: 175,
+      points: const <Point2D>[Point2D(0, 0), Point2D(0, 44)],
       endArrowhead: Arrowhead.arrow,
       strokeColor: '#495057',
       strokeWidth: 2,
@@ -172,10 +172,10 @@ Scene buildShowcaseScene() => Scene(
     // Node 2: Render? (cross-hatch yellow diamond)
     ExcalidrawDiamondElement(
       id: 'node-render',
-      x: 235,
-      y: 136,
-      width: 130,
-      height: 110,
+      x: 112,
+      y: 222,
+      width: 136,
+      height: 104,
       seed: 30,
       strokeColor: '#f08c00',
       backgroundColor: '#ffec99',
@@ -185,8 +185,8 @@ Scene buildShowcaseScene() => Scene(
     ExcalidrawTextElement(
       id: 'node-render-label',
       text: 'Render?',
-      x: 255,
-      y: 178,
+      x: 135,
+      y: 261,
       width: 90,
       height: 26,
       fontSize: 17,
@@ -197,12 +197,12 @@ Scene buildShowcaseScene() => Scene(
       index: 'a8',
     ),
 
-    // Arrow: Render? -> Canvas (top branch)
+    // Arrow: Render? -> Canvas (left branch)
     ExcalidrawArrowElement(
       id: 'arr-render-canvas',
-      x: 368,
-      y: 175,
-      points: const <Point2D>[Point2D(0, 0), Point2D(72, -36)],
+      x: 152,
+      y: 316,
+      points: const <Point2D>[Point2D(0, 0), Point2D(-60, 52)],
       endArrowhead: Arrowhead.arrow,
       strokeColor: '#1971c2',
       strokeWidth: 2,
@@ -213,10 +213,10 @@ Scene buildShowcaseScene() => Scene(
     // Node 3: Canvas (solid blue ellipse)
     ExcalidrawEllipseElement(
       id: 'node-canvas',
-      x: 445,
-      y: 102,
-      width: 155,
-      height: 70,
+      x: 16,
+      y: 372,
+      width: 152,
+      height: 64,
       seed: 20,
       strokeColor: '#1971c2',
       backgroundColor: '#a5d8ff',
@@ -226,9 +226,9 @@ Scene buildShowcaseScene() => Scene(
     ExcalidrawTextElement(
       id: 'node-canvas-label',
       text: 'Canvas',
-      x: 465,
-      y: 124,
-      width: 115,
+      x: 34,
+      y: 391,
+      width: 116,
       height: 26,
       fontSize: 18,
       fontFamily: 6,
@@ -238,12 +238,12 @@ Scene buildShowcaseScene() => Scene(
       index: 'b1',
     ),
 
-    // Arrow: Render? -> PNG / SVG (bottom branch)
+    // Arrow: Render? -> PNG / SVG (right branch)
     ExcalidrawArrowElement(
       id: 'arr-render-export',
-      x: 368,
-      y: 207,
-      points: const <Point2D>[Point2D(0, 0), Point2D(72, 36)],
+      x: 208,
+      y: 316,
+      points: const <Point2D>[Point2D(0, 0), Point2D(60, 52)],
       endArrowhead: Arrowhead.arrow,
       strokeColor: '#6741d9',
       strokeWidth: 2,
@@ -254,10 +254,10 @@ Scene buildShowcaseScene() => Scene(
     // Node 4: PNG / SVG (hachure violet rounded rectangle)
     ExcalidrawRectangleElement(
       id: 'node-export',
-      x: 445,
-      y: 210,
-      width: 155,
-      height: 70,
+      x: 192,
+      y: 372,
+      width: 152,
+      height: 64,
       seed: 25,
       strokeColor: '#6741d9',
       backgroundColor: '#d0bfff',
@@ -268,9 +268,9 @@ Scene buildShowcaseScene() => Scene(
     ExcalidrawTextElement(
       id: 'node-export-label',
       text: 'PNG / SVG',
-      x: 465,
-      y: 232,
-      width: 115,
+      x: 210,
+      y: 391,
+      width: 116,
       height: 26,
       fontSize: 17,
       fontFamily: 6,
@@ -283,9 +283,9 @@ Scene buildShowcaseScene() => Scene(
     // Bottom tip note (dashed subtle rounded box)
     ExcalidrawRectangleElement(
       id: 'tip-box',
-      x: 110,
-      y: 312,
-      width: 400,
+      x: 16,
+      y: 468,
+      width: 328,
       height: 44,
       seed: 70,
       strokeColor: '#868e96',
@@ -298,9 +298,9 @@ Scene buildShowcaseScene() => Scene(
     ExcalidrawTextElement(
       id: 'tip-text',
       text: 'Coba pilih, geser, zoom, atau gambar bebas di sini',
-      x: 122,
-      y: 323,
-      width: 376,
+      x: 26,
+      y: 479,
+      width: 308,
       height: 22,
       fontSize: 13,
       fontFamily: 6,

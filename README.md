@@ -16,6 +16,12 @@ format (`.excalidraw` v2), written in pure Dart and rendered with
 > 2,000+ elements, versioned sync deltas with deterministic reconciliation,
 > view-only mode, and remote collaborator cursor/laser overlays.
 
+## Screenshots
+
+| Desktop / Web | Mobile |
+| :---: | :---: |
+| ![mi_draw web example](https://raw.githubusercontent.com/Azmi010/mi_draw/main/docs/images/web.png) | <img src="https://raw.githubusercontent.com/Azmi010/mi_draw/main/docs/images/mobile.png" alt="mi_draw mobile example" width="260" /> |
+
 ## Quick Start
 
 ```dart

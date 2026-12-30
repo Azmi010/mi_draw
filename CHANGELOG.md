@@ -1,3 +1,24 @@
+## 1.0.0
+
+* **Stable v1.0 API Freeze & Breaking Changes:**
+  * Removed the leftover `flutter create` template `class Calculator` from `lib/mi_draw.dart` and replaced its template test with a public barrel export smoke test (`T5.06`).
+  * Froze the public API across `lib/mi_draw.dart`, `lib/render.dart`, `lib/editor.dart`, and `lib/src/core/core.dart` under strict semver; documented all public symbols in [docs/api-reference.md](docs/api-reference.md).
+* **Embedded Scene Round-Trip (PNG / SVG):**
+  * Implemented pure-Dart `scene_embed.dart` and `zlib_codec.dart` to embed and extract `.excalidraw` scene payloads inside PNG and SVG exports (`embedScene: true`, `loadFromSvg`, `loadFromPng`) (`T5.01`).
+* **Performance & Large-Scene Scalability:**
+  * Added `SpatialIndex` and cached `SceneRenderIndex` for fast viewport culling on 2,000-element scenes (`T5.02`), achieving Android `--profile` warm `p50 = 11.183 ms`, `p95 = 14.811 ms` and Web Edge `0/90` frames over `16.67 ms`.
+* **Built-In UI Redesign (`MiDrawUiTokens`):**
+  * Redesigned built-in overlays into modern Excalidraw-style floating islands with shared light/dark `MiDrawUiTokens` (`MiDrawIsland`, `MiDrawSectionHeader`, `MiDrawOverlayDivider`) (`T5.05a`).
+  * Adaptive responsive toolbar (floating top-center on desktop/tablet with optional shortcut badges, compact bottom bar on mobile), slim property inspector (`MiDrawStylePanel`, `MiDrawColorPanel`, `MiDrawTextPanel`), floating undo/redo & zoom pill (`MiDrawZoomControls`), scrollable selection action bar, and refreshed `MiDrawLibraryPanel` (`T5.05b`–`T5.05d`).
+* **Quality, Accessibility, Parity & Hardening:**
+  * Accessibility & semantics audit across editor widgets (`>= 44 dp` touch targets except the documented `32×32 dp` library tile remove button, separate sibling semantics, and light/dark contrast checks; [docs/accessibility-checklist.md](docs/accessibility-checklist.md)) (`T5.03`, `T5.05e`).
+  * Expanded corpus from 32 to 36 `.excalidraw` fixtures and resolved 3 rough.js adapter parity gaps; max observed error is `2.842e-14 px` vs. `1e-6 px` tolerance ([docs/geometry-parity-report.md](docs/geometry-parity-report.md)) (`T5.04`).
+  * Hardened `SceneRestore` against unsafe casts and added fuzz tests covering 250 malformed scenes, 120 libraries, corrupt PNG/SVG/zlib payloads, and `ShapeCache` LRU bounds (`T5.05`).
+* **Documentation & Licensing:**
+  * Added [docs/guides.md](docs/guides.md) (integration recipes & FAQ), updated [README.md](README.md) and [CONTRIBUTING.md](CONTRIBUTING.md) for v1.0, and standardized top-level docs to English (`T5.07`).
+  * Verified final license audit for all 3 bundled unmodified `.ttf` fonts (`432,772 bytes`), `NOTICE`, and `THIRD_PARTY_LICENSES` (`T5.08`).
+  * Added [ADR-0011](docs/adr/0011-v1-stabilization-embed-spatial-index-and-ui-tokens.md) (`T5.09`).
+
 ## 0.4.0
 
 * **Sync-Ready Delta Protocol & Reconciliation (v0.4):**
